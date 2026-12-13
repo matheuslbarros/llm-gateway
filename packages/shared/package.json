@@ -1,0 +1,13 @@
+{
+  "name": "@llm-gateway/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Types shared by the gateway and the dashboard.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  }
+}

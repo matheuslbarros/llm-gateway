@@ -1,0 +1,29 @@
+{
+  "name": "llm-gateway",
+  "private": true,
+  "version": "0.0.0",
+  "description": "An LLM gateway and monitoring dashboard built for study and experimentation. Not intended for production use.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "gateway": "node --env-file-if-exists=.env packages/gateway/src/main.ts",
+    "dashboard": "npm run dev --workspace @llm-gateway/dashboard",
+    "project:create": "node --env-file-if-exists=.env packages/gateway/src/scripts/create-project.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -b && npm run typecheck --workspace @llm-gateway/dashboard",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

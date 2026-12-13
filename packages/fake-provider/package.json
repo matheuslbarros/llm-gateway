@@ -1,0 +1,19 @@
+{
+  "name": "@llm-gateway/fake-provider",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A scripted HTTP server that speaks the OpenAI Chat Completions and Responses APIs, for tests and demos.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "openai": "^7.74.0"
+  }
+}
