@@ -1,0 +1,68 @@
+import "server-only";
+import type {
+  CallDetail,
+  ModelPrice,
+  Page,
+  ProjectSummary,
+  SessionDetail,
+  SessionSummary,
+} from "@llm-gateway/shared";
+
+export class GatewayError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function gatewayUrl(): string {
+  return (process.env.GATEWAY_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+}
+
+/** Calls the gateway's read API from the server. The admin token never reaches the browser. */
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (process.env.ADMIN_TOKEN) headers.set("authorization", `Bearer ${process.env.ADMIN_TOKEN}`);
+  if (init.body) headers.set("content-type", "application/json");
+  let response: Response;
+  try {
+    response = await fetch(`${gatewayUrl()}/api${path}`, { ...init, headers, cache: "no-store" });
+  } catch {
+    throw new GatewayError(503, `The gateway isn't answering at ${gatewayUrl()}. Is it running?`);
+  }
+  const body = (await response.json().catch(() => undefined)) as
+    | { error?: { message?: string } }
+    | undefined;
+  if (!response.ok) {
+    throw new GatewayError(
+      response.status,
+      body?.error?.message ?? `The gateway answered ${response.status}.`,
+    );
+  }
+  return body as T;
+}
+
+function sessionsPath(projectId: string, before?: string): string {
+  const query = new URLSearchParams({ limit: "50" });
+  if (before) query.set("before", before);
+  return `/projects/${encodeURIComponent(projectId)}/sessions?${query}`;
+}
+
+export const api = {
+  listProjects: () => call<ProjectSummary[]>("/projects"),
+  createProject: (name: string) =>
+    call<{ project: ProjectSummary; key: string }>("/projects", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  listSessions: (projectId: string, before?: string) =>
+    call<Page<SessionSummary>>(sessionsPath(projectId, before)),
+  getSession: (sessionId: string) =>
+    call<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`),
+  getCall: (callId: string) => call<CallDetail>(`/calls/${encodeURIComponent(callId)}`),
+  listPrices: () => call<ModelPrice[]>("/prices"),
+  savePrice: (price: Omit<ModelPrice, "effectiveFrom"> & { effectiveFrom?: string }) =>
+    call<{ pricedCalls: number }>("/prices", { method: "PUT", body: JSON.stringify(price) }),
+};
