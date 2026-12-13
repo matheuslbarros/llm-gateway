@@ -50,6 +50,11 @@ export function createMemoryStore(): Store {
           .filter((c) => c.sessionId === sessionId)
           .sort((a, b) => a.sequence - b.sequence);
       },
+      async findLast(sessionId) {
+        return [...calls.values()]
+          .filter((c) => c.sessionId === sessionId)
+          .sort((a, b) => b.sequence - a.sequence)[0];
+      },
       async listUnpriced(modelPrefix) {
         return [...calls.values()].filter(
           (c) =>

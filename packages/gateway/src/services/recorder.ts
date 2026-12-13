@@ -37,6 +37,24 @@ export function looksLikeError(result: string): boolean {
   return ERROR_WORDS.test(result.slice(0, 200));
 }
 
+/**
+ * A call starts a turn when its last message is the user's. The exception is a retry: the same
+ * messages sent again after a call that failed belong to that call's turn.
+ */
+function startsNewTurn(
+  request: ParsedRequest,
+  previous: CallRecord | undefined,
+  lastUserText: string | undefined,
+): boolean {
+  if (!previous) return true;
+  if (request.messages.at(-1)?.role !== "user") return false;
+  const isRetry =
+    previous.status !== "ok" &&
+    previous.messageCount === request.messages.length &&
+    (previous.lastUserText ?? "") === (preview(lastUserText) ?? "");
+  return !isRetry;
+}
+
 const EMPTY_RESPONSE: ParsedResponse = { output: [], outputText: "", toolCalls: [] };
 
 /**
@@ -57,9 +75,10 @@ export function createRecorder(store: Store, log: (message: string) => void = co
     const endedAt = outcome.endedAt.toISOString();
 
     const current = await store.sessions.findById(session.id);
+    const previous = current ? await store.calls.findLast(session.id) : undefined;
     const previousTurn = current?.turnCount ?? 0;
-    const startsTurn = request.messages.at(-1)?.role === "user" || previousTurn === 0;
-    const turn = startsTurn ? previousTurn + 1 : previousTurn;
+    const lastUser = [...request.messages].reverse().find((m) => m.role === "user");
+    const turn = startsNewTurn(request, previous, lastUser?.text) ? previousTurn + 1 : previousTurn;
     const sequence = (current?.callCount ?? 0) + 1;
 
     const model = parsed.model ?? request.model;
@@ -71,7 +90,6 @@ export function createRecorder(store: Store, log: (message: string) => void = co
     const errorMessage = outcome.errorMessage ?? parsed.errorMessage;
     const status: CallStatus =
       outcome.status === "ok" && parsed.errorMessage ? "error" : outcome.status;
-    const lastUser = [...request.messages].reverse().find((m) => m.role === "user");
 
     const call: CallRecord = {
       id: outcome.callId,

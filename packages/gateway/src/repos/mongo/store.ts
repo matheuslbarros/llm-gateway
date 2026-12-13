@@ -67,6 +67,10 @@ export async function createMongoStore(uri: string): Promise<Store> {
         const docs = await m.Call.find({ sessionId }).sort({ sequence: 1 }).lean();
         return docs.map((doc) => fromDoc<CallRecord>(doc));
       },
+      async findLast(sessionId) {
+        const doc = await m.Call.findOne({ sessionId }).sort({ sequence: -1 }).lean();
+        return doc ? fromDoc<CallRecord>(doc) : undefined;
+      },
       async listUnpriced(modelPrefix) {
         const startsWith = new RegExp(`^${modelPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
         const docs = await m.Call.find({

@@ -20,7 +20,13 @@ export interface FakeToolCall {
 }
 
 export type FakeReply =
-  | { readonly kind: "text"; readonly text: string; readonly usage?: Partial<FakeUsage> }
+  | {
+      readonly kind: "text";
+      readonly text: string;
+      readonly usage?: Partial<FakeUsage>;
+      /** Ends the answer as if it hit the output token limit. */
+      readonly cutOff?: boolean;
+    }
   | {
       readonly kind: "tool_calls";
       readonly calls: readonly FakeToolCall[];
@@ -153,6 +159,11 @@ function pieces(text: string): string[] {
   return words.length > 0 ? words : [text];
 }
 
+function finishReason(reply: Exclude<FakeReply, { kind: "error" }>): string {
+  if (reply.kind === "tool_calls") return "tool_calls";
+  return reply.cutOff ? "length" : "stop";
+}
+
 function toolCallIds(calls: readonly FakeToolCall[]): string[] {
   return calls.map(() => `call_${randomUUID().slice(0, 12)}`);
 }
@@ -195,7 +206,7 @@ function chatCompletion(model: string, reply: Exclude<FakeReply, { kind: "error"
               }
             : {}),
         },
-        finish_reason: calls.length > 0 ? "tool_calls" : "stop",
+        finish_reason: finishReason(reply),
         logprobs: null,
       },
     ],
@@ -256,7 +267,7 @@ async function streamChat(
       ]);
     }
   }
-  await chunk([{ index: 0, delta: {}, finish_reason: calls.length > 0 ? "tool_calls" : "stop" }]);
+  await chunk([{ index: 0, delta: {}, finish_reason: finishReason(reply) }]);
   if (includeUsage) await chunk([], { usage: chatUsage(usageOf(reply)) });
   res.write("data: [DONE]\n\n");
   res.end();
@@ -306,13 +317,14 @@ function responseObject(
   id = `resp_${randomUUID().replaceAll("-", "")}`,
 ) {
   const usage = usageOf(reply);
+  const cutOff = status === "completed" && reply.kind === "text" && reply.cutOff === true;
   return {
     id,
     object: "response",
     created_at: Math.floor(Date.now() / 1000),
-    status,
+    status: cutOff ? "incomplete" : status,
     error: null,
-    incomplete_details: null,
+    incomplete_details: cutOff ? { reason: "max_output_tokens" } : null,
     instructions: null,
     max_output_tokens: null,
     model,
@@ -417,8 +429,9 @@ async function streamResponse(
     }
     await send("response.output_item.done", { output_index: outputIndex, item });
   }
-  await send("response.completed", {
-    response: responseObject(model, reply, "completed", items, id),
+  const final = responseObject(model, reply, "completed", items, id);
+  await send(final.status === "incomplete" ? "response.incomplete" : "response.completed", {
+    response: final,
   });
   res.end();
 }

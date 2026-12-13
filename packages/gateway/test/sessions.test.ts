@@ -135,4 +135,39 @@ describe("sessions, turns and tool steps", () => {
     expect(steps[0]).toMatchObject({ name: "search", result: "found x" });
     expect(session?.turnCount).toBe(1);
   });
+
+  it("keeps a retry after a failed call in the same turn", async () => {
+    gateway = await startGateway({
+      script: [
+        { kind: "error", status: 500, message: "Upstream hiccup" },
+        { kind: "text", text: "Done" },
+        { kind: "text", text: "Again" },
+      ],
+    });
+    const g = gateway;
+    const raw = { model: "m", messages: [{ role: "user", content: "hi" }] };
+    const send = () =>
+      request(g.app)
+        .post("/v1/chat/completions")
+        .set("authorization", `Bearer ${g.key}`)
+        .set("x-gateway-session", "retry")
+        .send(raw);
+    expect((await send()).status).toBe(500);
+    expect((await send()).status).toBe(200);
+    expect((await send()).status).toBe(200);
+    await gateway.recorder.idle();
+    const [session] = await gateway.store.sessions.listByProject(gateway.project.id, { limit: 1 });
+    const calls = await gateway.store.calls.listBySession(session?.id ?? "");
+    expect(calls.map((c) => c.turn)).toEqual([1, 1, 2]);
+  });
+
+  it("marks a streamed answer that hit the token limit as cut off", async () => {
+    gateway = await startGateway({ script: [{ kind: "text", text: "Half an ans", cutOff: true }] });
+    const stream = gateway.client().responses.stream({ model: "m", input: "long please" });
+    await stream.finalResponse().catch(() => undefined);
+    await gateway.recorder.idle();
+    const [session] = await gateway.store.sessions.listByProject(gateway.project.id, { limit: 1 });
+    const [call] = await gateway.store.calls.listBySession(session?.id ?? "");
+    expect(call).toMatchObject({ status: "ok", finishReason: "length", outputText: "Half an ans" });
+  });
 });

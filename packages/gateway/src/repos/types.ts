@@ -56,6 +56,8 @@ export interface CallRepo {
   insert(call: CallRecord): Promise<void>;
   findById(id: string): Promise<CallRecord | undefined>;
   listBySession(sessionId: string): Promise<CallRecord[]>;
+  /** The session's most recent call by sequence. */
+  findLast(sessionId: string): Promise<CallRecord | undefined>;
   /** Calls with usage but no cost whose model or requested model starts with the prefix. */
   listUnpriced(modelPrefix: string): Promise<CallRecord[]>;
   setCost(id: string, costUsd: number): Promise<void>;
