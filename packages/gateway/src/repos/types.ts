@@ -1,0 +1,105 @@
+import type {
+  CallBody,
+  CallSummary,
+  ModelPrice,
+  ProjectSummary,
+  SessionSummary,
+  ToolStep,
+} from "@llm-gateway/shared";
+
+export interface ProjectRecord extends ProjectSummary {
+  /** sha256 of the project key; the key itself is shown once and never stored. */
+  readonly keyHash: string;
+}
+
+/** A call as stored. Dates are ISO strings, which sort correctly as text. */
+export type CallRecord = CallSummary;
+
+export interface SessionRecord extends SessionSummary {
+  /** The value the session was found by: header value, cache key or hash. */
+  readonly key: string;
+}
+
+/** What one recorded call adds to its session. */
+export interface SessionCallUpdate {
+  readonly sessionId: string;
+  readonly projectId: string;
+  readonly key: string;
+  readonly source: SessionSummary["source"];
+  readonly title: string;
+  readonly at: string;
+  readonly turn: number;
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly outputTokens: number;
+  readonly costUsd: number;
+  readonly unpriced: boolean;
+  readonly isError: boolean;
+  readonly newToolSteps: number;
+}
+
+export interface ListOptions {
+  readonly limit: number;
+  /** Return items older than this ISO time. */
+  readonly before?: string;
+}
+
+export interface ProjectRepo {
+  create(project: ProjectRecord): Promise<void>;
+  findById(id: string): Promise<ProjectRecord | undefined>;
+  findByKeyHash(keyHash: string): Promise<ProjectRecord | undefined>;
+  list(): Promise<ProjectRecord[]>;
+}
+
+export interface CallRepo {
+  insert(call: CallRecord): Promise<void>;
+  findById(id: string): Promise<CallRecord | undefined>;
+  listBySession(sessionId: string): Promise<CallRecord[]>;
+  /** Calls with usage but no cost whose model or requested model starts with the prefix. */
+  listUnpriced(modelPrefix: string): Promise<CallRecord[]>;
+  setCost(id: string, costUsd: number): Promise<void>;
+}
+
+export interface BodyRepo {
+  insert(body: CallBody): Promise<void>;
+  findByCallId(callId: string): Promise<CallBody | undefined>;
+}
+
+export interface SessionRepo {
+  findById(id: string): Promise<SessionRecord | undefined>;
+  listByProject(projectId: string, options: ListOptions): Promise<SessionRecord[]>;
+  /** Creates the session on its first call, then adds each call's numbers to the totals. */
+  applyCall(update: SessionCallUpdate): Promise<void>;
+  addCost(id: string, costUsd: number, pricedCalls: number): Promise<void>;
+}
+
+export interface ToolStepRepo {
+  insertMany(steps: readonly ToolStep[]): Promise<void>;
+  /** Steps in a session that wait for a result, for the given tool call ids. */
+  findOpen(sessionId: string, toolCallIds: readonly string[]): Promise<ToolStep[]>;
+  resolve(
+    id: string,
+    patch: Pick<
+      ToolStep,
+      "resolvedByCallId" | "endedAt" | "durationMs" | "result" | "looksLikeError"
+    >,
+  ): Promise<void>;
+  listBySession(sessionId: string): Promise<ToolStep[]>;
+}
+
+export interface PriceRepo {
+  list(): Promise<ModelPrice[]>;
+  upsert(price: ModelPrice): Promise<void>;
+}
+
+/** Every repository the gateway needs, so a store can be swapped as one piece. */
+export interface Store {
+  readonly projects: ProjectRepo;
+  readonly calls: CallRepo;
+  readonly bodies: BodyRepo;
+  readonly sessions: SessionRepo;
+  readonly toolSteps: ToolStepRepo;
+  readonly prices: PriceRepo;
+  close(): Promise<void>;
+}

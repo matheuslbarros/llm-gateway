@@ -1,0 +1,27 @@
+{
+  "name": "@llm-gateway/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The gateway: an OpenAI-compatible proxy that records every call, plus the read API for the dashboard.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.13.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/supertest": "^7.2.1",
+    "openai": "^7.74.0",
+    "supertest": "^7.3.2"
+  }
+}

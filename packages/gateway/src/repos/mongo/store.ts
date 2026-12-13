@@ -1,0 +1,170 @@
+import type { CallBody, ModelPrice, ToolStep } from "@llm-gateway/shared";
+import mongoose, { type Connection } from "mongoose";
+import type { CallRecord, ProjectRecord, SessionRecord, Store } from "../types.ts";
+import {
+  bodySchema,
+  callSchema,
+  priceSchema,
+  projectSchema,
+  sessionSchema,
+  toolStepSchema,
+} from "./schemas.ts";
+
+/** Turns a lean document into a record: `_id` becomes `id` (or goes, for bodies). */
+function fromDoc<T>(doc: unknown, idField: string | undefined = "id"): T {
+  const { _id, ...rest } = doc as { _id: string } & Record<string, unknown>;
+  return (idField ? { [idField]: _id, ...rest } : rest) as T;
+}
+
+function toDoc(record: object, idField = "id"): Record<string, unknown> {
+  const { [idField]: id, ...rest } = record as Record<string, unknown>;
+  return { _id: id, ...rest };
+}
+
+export function createModels(connection: Connection) {
+  return {
+    Project: connection.model("Project", projectSchema, "projects"),
+    Call: connection.model("Call", callSchema, "calls"),
+    Body: connection.model("Body", bodySchema, "bodies"),
+    Session: connection.model("Session", sessionSchema, "sessions"),
+    ToolStep: connection.model("ToolStep", toolStepSchema, "tool_steps"),
+    Price: connection.model("Price", priceSchema, "prices"),
+  };
+}
+
+export async function createMongoStore(uri: string): Promise<Store> {
+  const connection = await mongoose.createConnection(uri).asPromise();
+  const m = createModels(connection);
+  await Promise.all(Object.values(m).map((model) => model.syncIndexes()));
+
+  return {
+    projects: {
+      async create(project) {
+        await m.Project.create(toDoc(project));
+      },
+      async findById(id) {
+        const doc = await m.Project.findById(id).lean();
+        return doc ? fromDoc<ProjectRecord>(doc) : undefined;
+      },
+      async findByKeyHash(keyHash) {
+        const doc = await m.Project.findOne({ keyHash }).lean();
+        return doc ? fromDoc<ProjectRecord>(doc) : undefined;
+      },
+      async list() {
+        const docs = await m.Project.find().sort({ createdAt: -1 }).lean();
+        return docs.map((doc) => fromDoc<ProjectRecord>(doc));
+      },
+    },
+    calls: {
+      async insert(call) {
+        await m.Call.create(toDoc(call));
+      },
+      async findById(id) {
+        const doc = await m.Call.findById(id).lean();
+        return doc ? fromDoc<CallRecord>(doc) : undefined;
+      },
+      async listBySession(sessionId) {
+        const docs = await m.Call.find({ sessionId }).sort({ sequence: 1 }).lean();
+        return docs.map((doc) => fromDoc<CallRecord>(doc));
+      },
+      async listUnpriced(modelPrefix) {
+        const startsWith = new RegExp(`^${modelPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+        const docs = await m.Call.find({
+          $or: [{ model: startsWith }, { requestedModel: startsWith }],
+          costUsd: { $exists: false },
+          usage: { $exists: true },
+        }).lean();
+        return docs.map((doc) => fromDoc<CallRecord>(doc));
+      },
+      async setCost(id, costUsd) {
+        await m.Call.updateOne({ _id: id }, { $set: { costUsd } });
+      },
+    },
+    bodies: {
+      async insert(body) {
+        await m.Body.create(toDoc(body, "callId"));
+      },
+      async findByCallId(callId) {
+        const doc = await m.Body.findById(callId).lean();
+        return doc ? fromDoc<CallBody>(doc, "callId") : undefined;
+      },
+    },
+    sessions: {
+      async findById(id) {
+        const doc = await m.Session.findById(id).lean();
+        return doc ? fromDoc<SessionRecord>(doc) : undefined;
+      },
+      async listByProject(projectId, { limit, before }) {
+        const filter = before ? { projectId, lastAt: { $lt: before } } : { projectId };
+        const docs = await m.Session.find(filter).sort({ lastAt: -1 }).limit(limit).lean();
+        return docs.map((doc) => fromDoc<SessionRecord>(doc));
+      },
+      async applyCall(update) {
+        await m.Session.updateOne(
+          { _id: update.sessionId },
+          {
+            $setOnInsert: {
+              projectId: update.projectId,
+              key: update.key,
+              source: update.source,
+              title: update.title,
+            },
+            $min: { firstAt: update.at },
+            $max: { lastAt: update.at, turnCount: update.turn },
+            $inc: {
+              callCount: 1,
+              errorCount: update.isError ? 1 : 0,
+              toolStepCount: update.newToolSteps,
+              inputTokens: update.inputTokens,
+              cachedInputTokens: update.cachedInputTokens,
+              outputTokens: update.outputTokens,
+              costUsd: update.costUsd,
+              unpricedCallCount: update.unpriced ? 1 : 0,
+            },
+            ...(update.model ? { $addToSet: { models: update.model } } : {}),
+          },
+          { upsert: true },
+        );
+      },
+      async addCost(id, costUsd, pricedCalls) {
+        await m.Session.updateOne(
+          { _id: id },
+          { $inc: { costUsd, unpricedCallCount: -pricedCalls } },
+        );
+      },
+    },
+    toolSteps: {
+      async insertMany(steps) {
+        if (steps.length > 0) await m.ToolStep.insertMany(steps.map((step) => toDoc(step)));
+      },
+      async findOpen(sessionId, toolCallIds) {
+        const docs = await m.ToolStep.find({
+          sessionId,
+          toolCallId: { $in: [...toolCallIds] },
+          resolvedByCallId: { $exists: false },
+        }).lean();
+        return docs.map((doc) => fromDoc<ToolStep>(doc));
+      },
+      async resolve(id, patch) {
+        await m.ToolStep.updateOne({ _id: id }, { $set: patch });
+      },
+      async listBySession(sessionId) {
+        const docs = await m.ToolStep.find({ sessionId }).sort({ startedAt: 1 }).lean();
+        return docs.map((doc) => fromDoc<ToolStep>(doc));
+      },
+    },
+    prices: {
+      async list() {
+        const docs = await m.Price.find().sort({ model: 1, effectiveFrom: 1 }).lean();
+        return docs.map((doc) => fromDoc<ModelPrice>(doc, undefined));
+      },
+      async upsert(price) {
+        const id = `${price.model}@${price.effectiveFrom}`;
+        await m.Price.replaceOne({ _id: id }, { _id: id, ...price }, { upsert: true });
+      },
+    },
+    async close() {
+      await connection.close();
+    },
+  };
+}

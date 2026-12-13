@@ -1,0 +1,167 @@
+import type { CallBody, ModelPrice, ToolStep } from "@llm-gateway/shared";
+import type {
+  CallRecord,
+  ProjectRecord,
+  SessionCallUpdate,
+  SessionRecord,
+  Store,
+} from "./types.ts";
+
+/**
+ * A store that keeps everything in memory and loses it on restart. Tests use it, and
+ * `STORE=memory` runs the gateway without MongoDB.
+ */
+export function createMemoryStore(): Store {
+  const projects = new Map<string, ProjectRecord>();
+  const calls = new Map<string, CallRecord>();
+  const bodies = new Map<string, CallBody>();
+  const sessions = new Map<string, SessionRecord>();
+  const toolSteps = new Map<string, ToolStep>();
+  const prices = new Map<string, ModelPrice>();
+
+  function byTimeDesc<T>(items: T[], time: (item: T) => string): T[] {
+    return items.sort((a, b) => time(b).localeCompare(time(a)));
+  }
+
+  return {
+    projects: {
+      async create(project) {
+        projects.set(project.id, project);
+      },
+      async findById(id) {
+        return projects.get(id);
+      },
+      async findByKeyHash(keyHash) {
+        return [...projects.values()].find((p) => p.keyHash === keyHash);
+      },
+      async list() {
+        return byTimeDesc([...projects.values()], (p) => p.createdAt);
+      },
+    },
+    calls: {
+      async insert(call) {
+        calls.set(call.id, call);
+      },
+      async findById(id) {
+        return calls.get(id);
+      },
+      async listBySession(sessionId) {
+        return [...calls.values()]
+          .filter((c) => c.sessionId === sessionId)
+          .sort((a, b) => a.sequence - b.sequence);
+      },
+      async listUnpriced(modelPrefix) {
+        return [...calls.values()].filter(
+          (c) =>
+            c.costUsd === undefined &&
+            c.usage !== undefined &&
+            (c.model.startsWith(modelPrefix) || c.requestedModel.startsWith(modelPrefix)),
+        );
+      },
+      async setCost(id, costUsd) {
+        const call = calls.get(id);
+        if (call) calls.set(id, { ...call, costUsd });
+      },
+    },
+    bodies: {
+      async insert(body) {
+        bodies.set(body.callId, body);
+      },
+      async findByCallId(callId) {
+        return bodies.get(callId);
+      },
+    },
+    sessions: {
+      async findById(id) {
+        return sessions.get(id);
+      },
+      async listByProject(projectId, { limit, before }) {
+        const matching = [...sessions.values()].filter(
+          (s) => s.projectId === projectId && (before === undefined || s.lastAt < before),
+        );
+        return byTimeDesc(matching, (s) => s.lastAt).slice(0, limit);
+      },
+      async applyCall(update: SessionCallUpdate) {
+        const current = sessions.get(update.sessionId);
+        const base: SessionRecord = current ?? {
+          id: update.sessionId,
+          projectId: update.projectId,
+          key: update.key,
+          source: update.source,
+          title: update.title,
+          firstAt: update.at,
+          lastAt: update.at,
+          callCount: 0,
+          turnCount: 0,
+          errorCount: 0,
+          toolStepCount: 0,
+          inputTokens: 0,
+          cachedInputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          unpricedCallCount: 0,
+          models: [],
+        };
+        sessions.set(update.sessionId, {
+          ...base,
+          title: base.title || update.title,
+          firstAt: [update.at, base.firstAt].sort()[0] ?? update.at,
+          lastAt: [update.at, base.lastAt].sort().at(-1) ?? update.at,
+          callCount: base.callCount + 1,
+          turnCount: Math.max(base.turnCount, update.turn),
+          errorCount: base.errorCount + (update.isError ? 1 : 0),
+          toolStepCount: base.toolStepCount + update.newToolSteps,
+          inputTokens: base.inputTokens + update.inputTokens,
+          cachedInputTokens: base.cachedInputTokens + update.cachedInputTokens,
+          outputTokens: base.outputTokens + update.outputTokens,
+          costUsd: base.costUsd + update.costUsd,
+          unpricedCallCount: base.unpricedCallCount + (update.unpriced ? 1 : 0),
+          models:
+            update.model && !base.models.includes(update.model)
+              ? [...base.models, update.model]
+              : base.models,
+        });
+      },
+      async addCost(id, costUsd, pricedCalls) {
+        const session = sessions.get(id);
+        if (!session) return;
+        sessions.set(id, {
+          ...session,
+          costUsd: session.costUsd + costUsd,
+          unpricedCallCount: Math.max(0, session.unpricedCallCount - pricedCalls),
+        });
+      },
+    },
+    toolSteps: {
+      async insertMany(steps) {
+        for (const step of steps) toolSteps.set(step.id, step);
+      },
+      async findOpen(sessionId, toolCallIds) {
+        return [...toolSteps.values()].filter(
+          (s) =>
+            s.sessionId === sessionId &&
+            s.resolvedByCallId === undefined &&
+            toolCallIds.includes(s.toolCallId),
+        );
+      },
+      async resolve(id, patch) {
+        const step = toolSteps.get(id);
+        if (step) toolSteps.set(id, { ...step, ...patch });
+      },
+      async listBySession(sessionId) {
+        return [...toolSteps.values()]
+          .filter((s) => s.sessionId === sessionId)
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      },
+    },
+    prices: {
+      async list() {
+        return [...prices.values()].sort((a, b) => a.model.localeCompare(b.model));
+      },
+      async upsert(price) {
+        prices.set(`${price.model}@${price.effectiveFrom}`, price);
+      },
+    },
+    async close() {},
+  };
+}
