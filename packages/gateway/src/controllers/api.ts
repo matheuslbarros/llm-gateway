@@ -1,10 +1,20 @@
-import type { CallDetail, Page, SessionDetail, SessionSummary } from "@llm-gateway/shared";
+import type {
+  CallDetail,
+  Page,
+  ProjectOverview,
+  ProvidersReport,
+  SessionDetail,
+  SessionSummary,
+} from "@llm-gateway/shared";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { HttpError } from "../errors.ts";
+import type { ProviderConfig } from "../providers/index.ts";
 import type { SessionRecord, Store } from "../repos/types.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject, toProjectSummary } from "../services/projects.ts";
+import type { Breakers } from "../services/reliability.ts";
+import { buildOverview, buildProviderHealth, isTimeZone, rangeStart } from "../services/stats.ts";
 
 const createProjectSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
@@ -12,6 +22,24 @@ const listSessionsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   before: z.string().optional(),
 });
+
+const daysSchema = z.coerce.number().int().min(1).max(90).default(7);
+
+const overviewSchema = z.object({
+  days: daysSchema,
+  tz: z
+    .string()
+    .default("UTC")
+    .refine(isTimeZone, { message: "tz must be a time zone such as America/Sao_Paulo." }),
+});
+
+const providersSchema = z.object({ days: daysSchema, projectId: z.string().optional() });
+
+export interface ApiDeps {
+  readonly store: Store;
+  readonly providers: readonly ProviderConfig[];
+  readonly breakers: Breakers;
+}
 
 const priceSchema = z.object({
   model: z.string().trim().min(1),
@@ -33,7 +61,7 @@ function param(req: Request, name: string): string {
 }
 
 /** The read API the dashboard uses, plus creating projects and setting prices. */
-export function apiRouter(store: Store): Router {
+export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
   const router = Router();
 
   router.get("/projects", async function listProjects(_req: Request, res: Response) {
@@ -64,6 +92,30 @@ export function apiRouter(store: Store): Router {
       res.json(page);
     },
   );
+
+  router.get(
+    "/projects/:projectId/overview",
+    async function getOverview(req: Request, res: Response) {
+      const projectId = param(req, "projectId");
+      if (!(await store.projects.findById(projectId))) throw new HttpError(404, "No such project.");
+      const { days, tz } = overviewSchema.parse(req.query);
+      const now = new Date();
+      const calls = await store.calls.listSince(rangeStart(days, now), projectId);
+      const overview: ProjectOverview = buildOverview(calls, { days, timeZone: tz, now });
+      res.json(overview);
+    },
+  );
+
+  router.get("/providers", async function getProviders(req: Request, res: Response) {
+    const { days, projectId } = providersSchema.parse(req.query);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const calls = await store.calls.listSince(since, projectId);
+    const report: ProvidersReport = {
+      days,
+      providers: buildProviderHealth(calls, providers, breakers.status()),
+    };
+    res.json(report);
+  });
 
   router.get("/sessions/:sessionId", async function getSession(req: Request, res: Response) {
     const sessionId = param(req, "sessionId");

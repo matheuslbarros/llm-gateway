@@ -68,7 +68,12 @@ export function createApp(deps: AppDeps): express.Express {
     );
   });
 
-  app.use("/api", requireAdminToken(deps.adminToken), express.json(), apiRouter(deps.store));
+  app.use(
+    "/api",
+    requireAdminToken(deps.adminToken),
+    express.json(),
+    apiRouter({ store: deps.store, providers: deps.providers, breakers }),
+  );
 
   app.use(function handleError(error: unknown, req: Request, res: Response, _next: NextFunction) {
     if (res.headersSent) {

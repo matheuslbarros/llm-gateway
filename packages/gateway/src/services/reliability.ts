@@ -1,4 +1,4 @@
-import type { ProviderName } from "@llm-gateway/shared";
+import type { BreakerState, ProviderName } from "@llm-gateway/shared";
 
 export interface ReliabilitySettings {
   /** Retries per provider after the first try. */
@@ -52,7 +52,7 @@ export function backoffMs(
   return Math.round(ceiling / 2 + (random() * ceiling) / 2);
 }
 
-export type BreakerState = "closed" | "open" | "half_open";
+export type { BreakerState };
 
 export interface BreakerStatus {
   readonly provider: ProviderName;

@@ -64,6 +64,8 @@ export const callSchema = new Schema(
 );
 callSchema.index({ sessionId: 1, sequence: 1 });
 callSchema.index({ model: 1, costUsd: 1 });
+callSchema.index({ projectId: 1, startedAt: 1 });
+callSchema.index({ startedAt: 1 });
 
 /** Full request and response bodies, kept apart so lists of calls stay small. */
 export const bodySchema = new Schema(

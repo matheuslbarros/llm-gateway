@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyState, ErrorState } from "@/components/error-state";
+import { ProjectTabs } from "@/components/page-nav";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,17 +31,20 @@ export default async function SessionsPage({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs text-faint">
-            <Link href="/" className="hover:text-ink">
-              Projects
-            </Link>{" "}
-            /
-          </p>
-          <h1 className="text-xl font-semibold tracking-tight">{project?.name ?? projectId}</h1>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs text-faint">
+              <Link href="/" className="hover:text-ink">
+                Projects
+              </Link>{" "}
+              /
+            </p>
+            <h1 className="text-xl font-semibold tracking-tight">{project?.name ?? projectId}</h1>
+          </div>
+          <AutoRefresh />
         </div>
-        <AutoRefresh />
+        <ProjectTabs projectId={projectId} current="sessions" />
       </div>
       {!sessions.ok ? (
         <ErrorState title="Can't load sessions" message={sessions.message} />

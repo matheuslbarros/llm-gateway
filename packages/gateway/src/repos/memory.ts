@@ -67,6 +67,11 @@ export function createMemoryStore(): Store {
         const call = calls.get(id);
         if (call) calls.set(id, { ...call, costUsd });
       },
+      async listSince(since, projectId) {
+        return [...calls.values()]
+          .filter((c) => c.startedAt >= since && (!projectId || c.projectId === projectId))
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      },
     },
     bodies: {
       async insert(body) {

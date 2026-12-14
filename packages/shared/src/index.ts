@@ -196,3 +196,93 @@ export interface Page<T> {
   readonly items: readonly T[];
   readonly nextCursor?: string;
 }
+
+/** Numbers for a slice of calls: a whole range, one day, one model or one provider. */
+export interface CallStats {
+  readonly calls: number;
+  /** Calls that ended in an error after every retry and fallback. */
+  readonly errors: number;
+  /** Calls the client stopped before the answer ended. */
+  readonly aborted: number;
+  /** Calls that needed more than one try, at the same provider or the next one. */
+  readonly retried: number;
+  /** Calls answered by a provider other than the first one tried. */
+  readonly fellBack: number;
+  readonly costUsd: number;
+  /** Calls with usage but no price, so costUsd is a lower bound. */
+  readonly unpriced: number;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly outputTokens: number;
+  /** Over calls that worked. Missing when none did. */
+  readonly p50LatencyMs?: number;
+  readonly p95LatencyMs?: number;
+}
+
+export interface DayStats extends CallStats {
+  /** YYYY-MM-DD in the time zone the overview was asked for. */
+  readonly day: string;
+}
+
+export interface GroupStats extends CallStats {
+  /** The model or provider name. */
+  readonly key: string;
+}
+
+export interface ProjectOverview {
+  readonly days: number;
+  readonly timeZone: string;
+  readonly totals: CallStats;
+  /** Every day of the range, oldest first, including days with no calls. */
+  readonly byDay: readonly DayStats[];
+  /** Most expensive first. */
+  readonly byModel: readonly GroupStats[];
+  readonly byProvider: readonly GroupStats[];
+}
+
+export type BreakerState = "closed" | "open" | "half_open";
+
+/** Tries at one model of one provider, counted from every call's attempts. */
+export interface TryStats {
+  /** Tries actually sent, so skips by an open breaker don't count. */
+  readonly tries: number;
+  readonly ok: number;
+  /** 429s, 5xx and broken connections. */
+  readonly failed: number;
+  readonly timeouts: number;
+  /** Requests the provider refused, such as a 400: the client's fault, not the provider's. */
+  readonly rejected: number;
+  /** Times the breaker was open, so the provider was skipped. */
+  readonly skipped: number;
+  /** Over tries that worked. */
+  readonly p50LatencyMs?: number;
+  readonly p95LatencyMs?: number;
+}
+
+export interface ModelHealth extends TryStats {
+  readonly model: string;
+}
+
+export interface ProviderHealth extends TryStats {
+  readonly name: ProviderName;
+  /** Whether the gateway has an API key for it. */
+  readonly configured: boolean;
+  readonly breaker: {
+    readonly state: BreakerState;
+    readonly failures: number;
+    readonly openedAt?: string;
+    readonly lastError?: string;
+  };
+  readonly lastFailure?: {
+    readonly at: string;
+    readonly message: string;
+    readonly httpStatus?: number;
+  };
+  /** Most tries first. */
+  readonly models: readonly ModelHealth[];
+}
+
+export interface ProvidersReport {
+  readonly days: number;
+  readonly providers: readonly ProviderHealth[];
+}

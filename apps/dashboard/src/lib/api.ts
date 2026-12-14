@@ -3,7 +3,9 @@ import type {
   CallDetail,
   ModelPrice,
   Page,
+  ProjectOverview,
   ProjectSummary,
+  ProvidersReport,
   SessionDetail,
   SessionSummary,
 } from "@llm-gateway/shared";
@@ -62,6 +64,14 @@ export const api = {
   getSession: (sessionId: string) =>
     call<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`),
   getCall: (callId: string) => call<CallDetail>(`/calls/${encodeURIComponent(callId)}`),
+  getOverview: (projectId: string, days: number, timeZone: string) =>
+    call<ProjectOverview>(
+      `/projects/${encodeURIComponent(projectId)}/overview?${new URLSearchParams({
+        days: String(days),
+        tz: timeZone,
+      })}`,
+    ),
+  getProviders: (days: number) => call<ProvidersReport>(`/providers?days=${days}`),
   listPrices: () => call<ModelPrice[]>("/prices"),
   savePrice: (price: Omit<ModelPrice, "effectiveFrom"> & { effectiveFrom?: string }) =>
     call<{ pricedCalls: number }>("/prices", { method: "PUT", body: JSON.stringify(price) }),

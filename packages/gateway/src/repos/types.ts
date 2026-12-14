@@ -61,6 +61,11 @@ export interface CallRepo {
   /** Calls with usage but no cost whose model or requested model starts with the prefix. */
   listUnpriced(modelPrefix: string): Promise<CallRecord[]>;
   setCost(id: string, costUsd: number): Promise<void>;
+  /**
+   * Calls started at or after `since`, for charts. Leaves out the message texts, which charts
+   * don't need. With no project, every project's calls.
+   */
+  listSince(since: string, projectId?: string): Promise<CallRecord[]>;
 }
 
 export interface BodyRepo {

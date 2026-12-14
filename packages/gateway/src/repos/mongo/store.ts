@@ -83,6 +83,16 @@ export async function createMongoStore(uri: string): Promise<Store> {
       async setCost(id, costUsd) {
         await m.Call.updateOne({ _id: id }, { $set: { costUsd } });
       },
+      async listSince(since, projectId) {
+        const docs = await m.Call.find({
+          startedAt: { $gte: since },
+          ...(projectId ? { projectId } : {}),
+        })
+          .select("-lastUserText -outputText")
+          .sort({ startedAt: 1 })
+          .lean();
+        return docs.map((doc) => fromDoc<CallRecord>(doc));
+      },
     },
     bodies: {
       async insert(body) {

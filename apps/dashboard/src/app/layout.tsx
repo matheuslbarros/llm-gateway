@@ -23,6 +23,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/" className="text-muted hover:text-ink">
               Projects
             </Link>
+            <Link href="/providers" className="text-muted hover:text-ink">
+              Providers
+            </Link>
             <Link href="/prices" className="text-muted hover:text-ink">
               Prices
             </Link>
