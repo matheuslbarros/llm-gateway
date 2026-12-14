@@ -3,7 +3,7 @@ import { Bot, MessageSquare, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { formatCost, formatDuration, formatTokens, oneLine } from "@/lib/format";
-import { buildTimeline, callTone, type TimelineRow } from "@/lib/timeline";
+import { buildTimeline, callTone, retryLabel, type TimelineRow } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 const TICKS = [0, 25, 50, 75, 100];
@@ -112,12 +112,14 @@ function barClass(row: Exclude<TimelineRow, { kind: "turn" }>): string {
 function CallLabel({ row }: { row: Extract<TimelineRow, { kind: "call" }> }) {
   const { call } = row;
   const tone = callTone(call);
+  const retries = retryLabel(call);
   return (
     <div className="flex min-w-0 items-center gap-2 px-4 py-2">
       <Bot className="size-3.5 shrink-0 text-call" aria-hidden />
       <span className="truncate font-medium text-ink">{call.model || call.requestedModel}</span>
       {tone === "error" ? <Badge tone="bad">{call.httpStatus} error</Badge> : null}
       {call.status === "aborted" ? <Badge tone="warn">aborted</Badge> : null}
+      {retries ? <Badge tone="warn">{retries}</Badge> : null}
       {tone === "warning" && call.status === "ok" ? (
         <Badge tone="warn">{call.finishReason}</Badge>
       ) : null}

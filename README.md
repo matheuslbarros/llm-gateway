@@ -76,15 +76,15 @@ The harness uses the Responses API and sends `prompt_cache_key` once per session
 
 ## Scripts
 
-| Script                            | What it does                                          |
-| --------------------------------- | ----------------------------------------------------- |
-| `npm run gateway`                 | Starts the gateway with `.env`                        |
-| `npm run dashboard`               | Starts the dashboard in development mode              |
-| `npm run project:create -- "Name"` | Creates a project and prints its key once            |
-| `npm run demo`                    | Gateway with made-up sessions, no key or database     |
-| `npm test`                        | All tests, offline                                    |
-| `npm run typecheck`               | TypeScript for every package                          |
-| `npm run lint` / `npm run format` | Biome                                                 |
+| Script                             | What it does                                      |
+| ---------------------------------- | ------------------------------------------------- |
+| `npm run gateway`                  | Starts the gateway with `.env`                    |
+| `npm run dashboard`                | Starts the dashboard in development mode          |
+| `npm run project:create -- "Name"` | Creates a project and prints its key once         |
+| `npm run demo`                     | Gateway with made-up sessions, no key or database |
+| `npm test`                         | All tests, offline                                |
+| `npm run typecheck`                | TypeScript for every package                      |
+| `npm run lint` / `npm run format`  | Biome                                             |
 
 ## Known limits
 

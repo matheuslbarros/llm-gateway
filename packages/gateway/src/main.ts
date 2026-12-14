@@ -1,28 +1,36 @@
 import { createApp } from "./app.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, providersFrom, reliabilityFrom } from "./config.ts";
 import { createRecorder } from "./services/recorder.ts";
+import { createBreakers } from "./services/reliability.ts";
+import { loadRoutes } from "./services/routing.ts";
 import { openStore } from "./store.ts";
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const store = await openStore(config);
   const recorder = createRecorder(store);
+  const providers = providersFrom(config);
+  const routes = await loadRoutes(config.ROUTES_FILE);
+  const reliability = reliabilityFrom(config);
   const app = createApp({
     store,
     recorder,
     storeName: config.STORE,
-    upstream: {
-      name: "openai",
-      baseUrl: config.OPENAI_UPSTREAM_URL,
-      ...(config.OPENAI_API_KEY ? { apiKey: config.OPENAI_API_KEY } : {}),
-    },
+    providers,
+    routes,
+    reliability,
+    breakers: createBreakers(reliability),
     ...(config.ADMIN_TOKEN ? { adminToken: config.ADMIN_TOKEN } : {}),
     maxBodyMb: config.MAX_BODY_MB,
   });
   const server = app.listen(config.PORT, config.HOST, () => {
     console.log(`LLM gateway on http://${config.HOST}:${config.PORT} (store: ${config.STORE})`);
-    if (!config.OPENAI_API_KEY)
-      console.log("OPENAI_API_KEY is not set: calls will fail until it is.");
+    const configured = providers.filter((p) => p.apiKey).map((p) => p.name);
+    console.log(
+      configured.length > 0
+        ? `Providers with keys: ${configured.join(", ")}. Default provider: ${routes.defaultProvider}.`
+        : "No provider key is set: calls will fail until one is (OPENAI_API_KEY, ANTHROPIC_API_KEY or OPENROUTER_API_KEY).",
+    );
     if (config.STORE === "memory") console.log("Memory store: everything is lost on restart.");
   });
 

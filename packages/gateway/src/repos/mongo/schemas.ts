@@ -35,7 +35,7 @@ export const callSchema = new Schema(
     _id: { type: String, required: true },
     projectId: { type: String, required: true },
     sessionId: { type: String, required: true },
-    api: { type: String, required: true, enum: ["chat.completions", "responses"] },
+    api: { type: String, required: true, enum: ["chat.completions", "responses", "messages"] },
     provider: { type: String, required: true },
     requestedModel: { type: String, default: "" },
     model: { type: String, default: "" },
@@ -56,6 +56,9 @@ export const callSchema = new Schema(
     lastUserText: String,
     outputText: String,
     toolCalls: { type: [toolCall], default: [] },
+    target: String,
+    routeRule: String,
+    attempts: { type: [Schema.Types.Mixed], default: undefined },
   },
   options,
 );
@@ -70,6 +73,7 @@ export const bodySchema = new Schema(
     response: Schema.Types.Mixed,
     input: Schema.Types.Mixed,
     output: Schema.Types.Mixed,
+    upstream: Schema.Types.Mixed,
   },
   options,
 );

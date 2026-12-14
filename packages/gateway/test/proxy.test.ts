@@ -21,7 +21,15 @@ describe("proxy", () => {
   it("answers /health", async () => {
     gateway = await startGateway();
     const res = await request(gateway.app).get("/health");
-    expect(res.body).toEqual({ status: "ok", store: "memory", upstream: "openai" });
+    expect(res.body).toEqual({
+      status: "ok",
+      store: "memory",
+      providers: [
+        { name: "openai", configured: true },
+        { name: "anthropic", configured: true },
+        { name: "openrouter", configured: true },
+      ],
+    });
   });
 
   it("refuses calls without a project key, in OpenAI's error shape", async () => {
@@ -40,7 +48,7 @@ describe("proxy", () => {
   it("swaps the project key for the gateway's own provider key", async () => {
     gateway = await startGateway();
     await gateway.client().responses.create({ model: "gpt-test", input: "hi" });
-    expect(gateway.fake.requests[0]?.headers.authorization).toBe("Bearer sk-upstream-secret");
+    expect(gateway.fake.requests[0]?.headers.authorization).toBe("Bearer sk-openai-secret");
   });
 
   it("passes a Chat Completions call through and records it", async () => {
@@ -71,7 +79,7 @@ describe("proxy", () => {
     expect(session).toMatchObject({ source: "inferred", title: "Say hi", callCount: 1 });
     const body = await gateway.store.bodies.findByCallId(call?.id ?? "");
     expect(body?.input.map((m) => m.role)).toEqual(["system", "user"]);
-    expect(JSON.stringify(body)).not.toContain("sk-upstream-secret");
+    expect(JSON.stringify(body)).not.toContain("sk-openai-secret");
     expect(JSON.stringify(body)).not.toContain(gateway.key);
   });
 
@@ -126,15 +134,16 @@ describe("proxy", () => {
     expect(body?.response).toMatchObject({ status: "completed" });
   });
 
-  it("passes provider errors through unchanged and records them", async () => {
+  it("passes errors retrying won't fix through unchanged and records them", async () => {
     gateway = await startGateway({
-      script: [{ kind: "error", status: 429, message: "Rate limit" }],
+      script: [{ kind: "error", status: 400, message: "Bad input" }],
     });
     await expect(
       gateway.client().responses.create({ model: "gpt-test", input: "hi" }),
-    ).rejects.toMatchObject({ status: 429 });
+    ).rejects.toMatchObject({ status: 400 });
+    expect(gateway.fake.requests).toHaveLength(1);
     const { session, call } = await onlyCall(gateway);
-    expect(call).toMatchObject({ status: "error", httpStatus: 429, errorMessage: "Rate limit" });
+    expect(call).toMatchObject({ status: "error", httpStatus: 400, errorMessage: "Bad input" });
     expect(session?.errorCount).toBe(1);
   });
 
@@ -145,7 +154,8 @@ describe("proxy", () => {
       .set("authorization", `Bearer ${gateway.key}`)
       .send({ model: "gpt-test", messages: [{ role: "user", content: "hi" }] });
     expect(res.status).toBe(502);
-    expect(res.body.error.type).toBe("upstream_unreachable");
+    expect(res.body.error.type).toBe("upstream_error");
+    expect(res.body.error.message).toContain("Could not reach openai");
     const { call } = await onlyCall(gateway);
     expect(call).toMatchObject({ status: "error", httpStatus: 502 });
   });
@@ -187,6 +197,6 @@ describe("proxy", () => {
     gateway = await startGateway();
     const res = await request(gateway.app).get("/v1/models");
     expect(res.status).toBe(404);
-    expect(res.body.error.message).toContain("POST /v1/responses");
+    expect(res.body.error.message).toContain("/v1/messages");
   });
 });

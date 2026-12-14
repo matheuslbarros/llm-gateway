@@ -9,15 +9,23 @@ function bearer(req: Request): string | undefined {
   return header.slice("Bearer ".length).trim();
 }
 
-/** Lets a call through only with a project key, and puts the project on `res.locals`. */
+function apiKeyHeader(req: Request): string | undefined {
+  const value = req.headers["x-api-key"];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/**
+ * Lets a call through only with a project key, and puts the project on `res.locals`. OpenAI
+ * clients send it as a bearer token; Anthropic clients send it as `x-api-key`.
+ */
 export function requireProjectKey(store: Store) {
   return async function projectKeyAuth(req: Request, res: Response, next: NextFunction) {
-    const key = bearer(req);
+    const key = bearer(req) ?? apiKeyHeader(req);
     const project = key ? await findProjectByKey(store, key) : undefined;
     if (!project) {
       throw new HttpError(
         401,
-        "Send a project key as `Authorization: Bearer gw_...`. Create one with `npm run project:create`.",
+        "Send a project key as `Authorization: Bearer gw_...` or `x-api-key: gw_...`. Create one with `npm run project:create`.",
         "invalid_api_key",
       );
     }

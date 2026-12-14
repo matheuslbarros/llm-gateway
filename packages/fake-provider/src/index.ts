@@ -1,6 +1,6 @@
 /**
- * A scripted HTTP server that answers like the OpenAI Chat Completions and Responses APIs,
- * streamed or not. Tests and the demo data script point the gateway at it so nothing calls a
+ * A scripted HTTP server that answers like the OpenAI Chat Completions and Responses APIs and
+ * the Anthropic Messages API, streamed or not. Tests and the demo data script point the gateway at it so nothing calls a
  * real provider.
  */
 import { randomUUID } from "node:crypto";
@@ -10,6 +10,8 @@ import type { AddressInfo } from "node:net";
 export interface FakeUsage {
   readonly inputTokens: number;
   readonly cachedTokens: number;
+  /** Anthropic only: input tokens written to the cache. */
+  readonly cacheWriteTokens: number;
   readonly outputTokens: number;
   readonly reasoningTokens: number;
 }
@@ -19,23 +21,43 @@ export interface FakeToolCall {
   readonly arguments: string;
 }
 
-export type FakeReply =
-  | {
-      readonly kind: "text";
-      readonly text: string;
-      readonly usage?: Partial<FakeUsage>;
-      /** Ends the answer as if it hit the output token limit. */
-      readonly cutOff?: boolean;
-    }
-  | {
-      readonly kind: "tool_calls";
-      readonly calls: readonly FakeToolCall[];
-      readonly text?: string;
-      readonly usage?: Partial<FakeUsage>;
-    }
-  | { readonly kind: "error"; readonly status: number; readonly message: string };
+interface ReplyTiming {
+  /** Wait this long before sending any header, to test timeouts. */
+  readonly delayMs?: number;
+}
 
-export type FakeApi = "chat.completions" | "responses";
+export type FakeReply = ReplyTiming &
+  (
+    | {
+        readonly kind: "text";
+        readonly text: string;
+        readonly usage?: Partial<FakeUsage>;
+        /** Ends the answer as if it hit the output token limit. */
+        readonly cutOff?: boolean;
+        /** Anthropic only: a thinking block before the answer. */
+        readonly thinking?: string;
+      }
+    | {
+        readonly kind: "tool_calls";
+        readonly calls: readonly FakeToolCall[];
+        readonly text?: string;
+        readonly usage?: Partial<FakeUsage>;
+        readonly thinking?: string;
+      }
+    | {
+        readonly kind: "error";
+        readonly status: number;
+        readonly message: string;
+        /** Extra response headers, such as `retry-after`. */
+        readonly headers?: Readonly<Record<string, string>>;
+      }
+    /** Closes the connection without answering. */
+    | { readonly kind: "disconnect" }
+  );
+
+type AnswerReply = Extract<FakeReply, { kind: "text" | "tool_calls" }>;
+
+export type FakeApi = "chat.completions" | "responses" | "messages";
 
 export interface FakeRequest {
   readonly api: FakeApi;
@@ -62,6 +84,7 @@ export interface FakeProvider {
 const DEFAULT_USAGE: FakeUsage = {
   inputTokens: 120,
   cachedTokens: 0,
+  cacheWriteTokens: 0,
   outputTokens: 24,
   reasoningTokens: 0,
 };
@@ -85,12 +108,7 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = (req.url ?? "").split("?")[0];
-    const api: FakeApi | undefined =
-      path === "/v1/chat/completions"
-        ? "chat.completions"
-        : path === "/v1/responses"
-          ? "responses"
-          : undefined;
+    const api = API_PATHS[path ?? ""];
     if (req.method !== "POST" || !api) {
       sendJson(res, 404, { error: { message: `No route for ${req.method} ${path}` } });
       return;
@@ -99,13 +117,26 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
     const request: FakeRequest = { api, body, headers: req.headers };
     requests.push(request);
     const reply = nextReply(request);
+    await sleep(reply.delayMs ?? 0);
+    if (res.destroyed) return;
+    if (reply.kind === "disconnect") {
+      req.socket.destroy();
+      return;
+    }
     if (reply.kind === "error") {
-      sendJson(res, reply.status, {
-        error: { message: reply.message, type: "fake_error", param: null, code: null },
-      });
+      const errorBody =
+        api === "messages"
+          ? { type: "error", error: { type: "fake_error", message: reply.message } }
+          : { error: { message: reply.message, type: "fake_error", param: null, code: null } };
+      sendJson(res, reply.status, errorBody, reply.headers);
       return;
     }
     const model = typeof body.model === "string" ? body.model : "fake-model";
+    if (api === "messages") {
+      if (body.stream === true) await streamMessage(res, model, reply, delay);
+      else sendJson(res, 200, anthropicMessage(model, reply));
+      return;
+    }
     if (api === "chat.completions") {
       const includeUsage = Boolean(
         (body.stream_options as { include_usage?: boolean } | undefined)?.include_usage,
@@ -127,6 +158,12 @@ export async function startFakeProvider(options: FakeProviderOptions = {}): Prom
   };
 }
 
+const API_PATHS: Record<string, FakeApi> = {
+  "/v1/chat/completions": "chat.completions",
+  "/v1/responses": "responses",
+  "/v1/messages": "messages",
+};
+
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
     server.closeAllConnections();
@@ -140,8 +177,13 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "content-type": "application/json" });
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): void {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
   res.end(JSON.stringify(body));
 }
 
@@ -149,7 +191,7 @@ function sleep(ms: number): Promise<void> {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
-function usageOf(reply: Exclude<FakeReply, { kind: "error" }>): FakeUsage {
+function usageOf(reply: AnswerReply): FakeUsage {
   return { ...DEFAULT_USAGE, ...reply.usage };
 }
 
@@ -159,7 +201,7 @@ function pieces(text: string): string[] {
   return words.length > 0 ? words : [text];
 }
 
-function finishReason(reply: Exclude<FakeReply, { kind: "error" }>): string {
+function finishReason(reply: AnswerReply): string {
   if (reply.kind === "tool_calls") return "tool_calls";
   return reply.cutOff ? "length" : "stop";
 }
@@ -180,7 +222,7 @@ function chatUsage(usage: FakeUsage) {
   };
 }
 
-function chatCompletion(model: string, reply: Exclude<FakeReply, { kind: "error" }>) {
+function chatCompletion(model: string, reply: AnswerReply) {
   const calls = reply.kind === "tool_calls" ? reply.calls : [];
   const ids = toolCallIds(calls);
   const text = reply.kind === "text" ? reply.text : (reply.text ?? null);
@@ -217,7 +259,7 @@ function chatCompletion(model: string, reply: Exclude<FakeReply, { kind: "error"
 async function streamChat(
   res: ServerResponse,
   model: string,
-  reply: Exclude<FakeReply, { kind: "error" }>,
+  reply: AnswerReply,
   includeUsage: boolean,
   delay: number,
 ): Promise<void> {
@@ -281,7 +323,7 @@ interface ResponseItem {
   readonly [key: string]: unknown;
 }
 
-function responseItems(reply: Exclude<FakeReply, { kind: "error" }>): ResponseItem[] {
+function responseItems(reply: AnswerReply): ResponseItem[] {
   const items: ResponseItem[] = [];
   const text = reply.kind === "text" ? reply.text : reply.text;
   if (text) {
@@ -311,7 +353,7 @@ function responseItems(reply: Exclude<FakeReply, { kind: "error" }>): ResponseIt
 
 function responseObject(
   model: string,
-  reply: Exclude<FakeReply, { kind: "error" }>,
+  reply: AnswerReply,
   status: "in_progress" | "completed",
   items: ResponseItem[] = responseItems(reply),
   id = `resp_${randomUUID().replaceAll("-", "")}`,
@@ -356,7 +398,7 @@ function responseObject(
 async function streamResponse(
   res: ServerResponse,
   model: string,
-  reply: Exclude<FakeReply, { kind: "error" }>,
+  reply: AnswerReply,
   delay: number,
 ): Promise<void> {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -433,5 +475,123 @@ async function streamResponse(
   await send(final.status === "incomplete" ? "response.incomplete" : "response.completed", {
     response: final,
   });
+  res.end();
+}
+
+// ---------------------------------------------------------------- Anthropic Messages
+
+function anthropicUsage(usage: FakeUsage) {
+  return {
+    input_tokens: Math.max(0, usage.inputTokens - usage.cachedTokens - usage.cacheWriteTokens),
+    cache_read_input_tokens: usage.cachedTokens,
+    cache_creation_input_tokens: usage.cacheWriteTokens,
+    output_tokens: usage.outputTokens,
+  };
+}
+
+function stopReason(reply: AnswerReply): string {
+  if (reply.kind === "tool_calls") return "tool_use";
+  return reply.cutOff ? "max_tokens" : "end_turn";
+}
+
+function parseArguments(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+function contentBlocks(reply: AnswerReply): Record<string, unknown>[] {
+  const blocks: Record<string, unknown>[] = [];
+  if (reply.thinking) {
+    blocks.push({ type: "thinking", thinking: reply.thinking, signature: `sig_${randomUUID()}` });
+  }
+  if (reply.text) blocks.push({ type: "text", text: reply.text });
+  if (reply.kind === "tool_calls") {
+    for (const call of reply.calls) {
+      blocks.push({
+        type: "tool_use",
+        id: `toolu_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
+        name: call.name,
+        input: parseArguments(call.arguments),
+      });
+    }
+  }
+  return blocks;
+}
+
+function anthropicMessage(model: string, reply: AnswerReply, content = contentBlocks(reply)) {
+  return {
+    id: `msg_${randomUUID().replaceAll("-", "")}`,
+    type: "message",
+    role: "assistant",
+    model,
+    content,
+    stop_reason: stopReason(reply),
+    stop_sequence: null,
+    usage: anthropicUsage(usageOf(reply)),
+  };
+}
+
+async function streamMessage(
+  res: ServerResponse,
+  model: string,
+  reply: AnswerReply,
+  delay: number,
+): Promise<void> {
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+  async function send(type: string, data: Record<string, unknown>): Promise<void> {
+    await sleep(delay);
+    res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  }
+  const blocks = contentBlocks(reply);
+  const usage = anthropicUsage(usageOf(reply));
+  const start = anthropicMessage(model, reply, []);
+  await send("message_start", {
+    message: { ...start, stop_reason: null, usage: { ...usage, output_tokens: 1 } },
+  });
+  await send("ping", {});
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "thinking") {
+      await send("content_block_start", {
+        index,
+        content_block: { type: "thinking", thinking: "", signature: "" },
+      });
+      await send("content_block_delta", {
+        index,
+        delta: { type: "thinking_delta", thinking: block.thinking },
+      });
+      await send("content_block_delta", {
+        index,
+        delta: { type: "signature_delta", signature: block.signature },
+      });
+    } else if (block.type === "text") {
+      await send("content_block_start", { index, content_block: { type: "text", text: "" } });
+      for (const piece of pieces(String(block.text))) {
+        await send("content_block_delta", { index, delta: { type: "text_delta", text: piece } });
+      }
+    } else {
+      await send("content_block_start", {
+        index,
+        content_block: { type: "tool_use", id: block.id, name: block.name, input: {} },
+      });
+      const json = JSON.stringify(block.input);
+      const half = Math.ceil(json.length / 2);
+      for (const part of [json.slice(0, half), json.slice(half)]) {
+        if (!part) continue;
+        await send("content_block_delta", {
+          index,
+          delta: { type: "input_json_delta", partial_json: part },
+        });
+      }
+    }
+    await send("content_block_stop", { index });
+  }
+  await send("message_delta", {
+    delta: { stop_reason: stopReason(reply), stop_sequence: null },
+    usage: { output_tokens: usage.output_tokens },
+  });
+  await send("message_stop", {});
   res.end();
 }

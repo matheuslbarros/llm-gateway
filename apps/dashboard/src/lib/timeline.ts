@@ -89,6 +89,23 @@ export function buildTimeline(detail: SessionDetail): Timeline {
 export function callTone(call: CallSummary): "ok" | "error" | "warning" {
   if (call.status === "error") return "error";
   if (call.status === "aborted") return "warning";
-  if (call.finishReason && !["stop", "tool_calls"].includes(call.finishReason)) return "warning";
+  if (call.finishReason && !NORMAL_FINISH.has(call.finishReason)) return "warning";
   return "ok";
+}
+
+/** Finish reasons that mean the model ended on its own, across the three APIs. */
+const NORMAL_FINISH = new Set(["stop", "tool_calls", "end_turn", "tool_use", "stop_sequence"]);
+
+/**
+ * A short label when the gateway needed more than one try: "2 tries", or "fell back" when
+ * another provider answered. Undefined when the first try answered.
+ */
+export function retryLabel(call: CallSummary): string | undefined {
+  const attempts = call.attempts ?? [];
+  if (attempts.length <= 1) return undefined;
+  const providers = new Set(
+    attempts.filter((a) => a.outcome !== "skipped_open").map((a) => a.provider),
+  );
+  if (providers.size > 1 || attempts.some((a) => a.outcome === "skipped_open")) return "fell back";
+  return `${attempts.length} tries`;
 }

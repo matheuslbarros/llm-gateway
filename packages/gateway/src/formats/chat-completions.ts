@@ -1,4 +1,5 @@
 import type { MessageRole, NormalizedMessage, ToolCallRequest, Usage } from "@llm-gateway/shared";
+import { openAiError } from "../errors.ts";
 import type { SseEvent } from "./sse.ts";
 import {
   type ApiFormat,
@@ -54,7 +55,8 @@ export function chatUsage(value: unknown): Usage | undefined {
   return {
     inputTokens: asNumber(usage.prompt_tokens),
     cachedInputTokens: asNumber(asRecord(usage.prompt_tokens_details)?.cached_tokens),
-    cacheWriteTokens: 0,
+    // Not an OpenAI field: the gateway adds it when it translates an Anthropic answer.
+    cacheWriteTokens: asNumber(asRecord(usage.prompt_tokens_details)?.cache_creation_tokens),
     outputTokens: asNumber(usage.completion_tokens),
     reasoningTokens: asNumber(asRecord(usage.completion_tokens_details)?.reasoning_tokens),
   };
@@ -205,4 +207,5 @@ export const chatCompletions: ApiFormat = {
   },
   createAssembler,
   prepareUpstreamBody,
+  errorBody: (message, type) => openAiError(message, type),
 };

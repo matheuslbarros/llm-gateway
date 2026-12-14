@@ -11,9 +11,12 @@ import { createMemoryStore } from "../repos/memory.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject } from "../services/projects.ts";
 import { createRecorder } from "../services/recorder.ts";
+import { DEFAULT_RELIABILITY } from "../services/reliability.ts";
+import { parseRoutes } from "../services/routing.ts";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const MODEL = "demo-model-mini";
+const CLAUDE = "claude-demo-model";
 
 type Item = Record<string, unknown>;
 
@@ -55,11 +58,26 @@ const script: FakeReply[] = [
     usage: { inputTokens: 3000, outputTokens: 4096 },
     cutOff: true,
   },
-  // Session 3: rate limited once, then fine.
+  // Session 3: rate limited once; the gateway waits and tries again.
   { kind: "error", status: 429, message: "Rate limit reached for requests. Try again in 2s." },
   {
     kind: "text",
     text: "Here's a short summary of the README: it explains how to run the harness.",
+  },
+  // Session 4: the "smart" alias. OpenAI is overloaded on every try, so Claude answers.
+  { kind: "error", status: 503, message: "The server is overloaded." },
+  { kind: "error", status: 503, message: "The server is overloaded." },
+  { kind: "error", status: 503, message: "The server is overloaded." },
+  {
+    kind: "tool_calls",
+    calls: [{ name: "read_file", arguments: JSON.stringify({ path: "CHANGELOG.md" }) }],
+    thinking: "The user wants the latest release notes. I'll read the changelog first.",
+    usage: { inputTokens: 2400, cacheWriteTokens: 2000, outputTokens: 80 },
+  },
+  {
+    kind: "text",
+    text: "Version 0.4 added Anthropic support and retries with fallback.",
+    usage: { inputTokens: 2600, cachedTokens: 2000, outputTokens: 30 },
   },
 ];
 
@@ -72,6 +90,7 @@ const toolResults: Record<string, string[]> = {
   ],
   edit_file: ["Edited calc.py (1 change)"],
   write_file: ["Wrote tests/test_divide.py"],
+  read_file_changelog: ["## 0.4\n- Anthropic support\n- Retries and fallback"],
   web_search: [
     "Error: TAVILY_API_KEY is not set",
     "Error: TAVILY_API_KEY is not set",
@@ -87,7 +106,13 @@ async function main(): Promise<void> {
     store,
     recorder,
     storeName: "memory",
-    upstream: { name: "openai", baseUrl: fake.url, apiKey: "fake" },
+    providers: [
+      { name: "openai", baseUrl: fake.url, apiKey: "fake" },
+      { name: "anthropic", baseUrl: fake.url, apiKey: "fake" },
+      { name: "openrouter", baseUrl: fake.url, apiKey: "fake" },
+    ],
+    routes: parseRoutes({ aliases: { smart: [`openai/${MODEL}`, `anthropic/${CLAUDE}`] } }),
+    reliability: { ...DEFAULT_RELIABILITY, retryBaseMs: 200 },
   });
   await new Promise<void>((resolve) => app.listen(PORT, "127.0.0.1", () => resolve()));
   const { project, key } = await createProject(store, "Demo agent");
@@ -97,6 +122,14 @@ async function main(): Promise<void> {
     cachedInputPerMillion: 0.02,
     cacheWritePerMillion: 0.2,
     outputPerMillion: 1.25,
+    effectiveFrom: "2000-01-01",
+  });
+  await savePrice(store, {
+    model: CLAUDE,
+    inputPerMillion: 2,
+    cachedInputPerMillion: 0.2,
+    cacheWritePerMillion: 2.5,
+    outputPerMillion: 10,
     effectiveFrom: "2000-01-01",
   });
   console.log(`Demo gateway on http://127.0.0.1:${PORT} with made-up data.`);
@@ -161,11 +194,34 @@ async function main(): Promise<void> {
     messages: [{ role: "user", content: "Summarize the README in one line." }],
   };
   await post("/chat/completions", chat, { "x-gateway-session": "readme-summary" });
-  await sleep(400);
-  await post("/chat/completions", chat, { "x-gateway-session": "readme-summary" });
+
+  // Session 4: a Chat Completions client asks for the "smart" alias and gets Claude.
+  const messages: Item[] = [
+    { role: "system", content: "You answer questions about this repository." },
+    { role: "user", content: "What changed in the last release?" },
+  ];
+  const first = await post(
+    "/chat/completions",
+    { model: "smart", messages },
+    { "x-gateway-session": "release-notes" },
+  );
+  const reply = ((first.choices as Item[] | undefined)?.[0]?.message ?? {}) as Item;
+  const toolCall = ((reply.tool_calls as Item[] | undefined) ?? [])[0];
+  messages.push(reply);
+  await sleep(300);
+  messages.push({
+    role: "tool",
+    tool_call_id: toolCall?.id,
+    content: toolResults.read_file_changelog?.[0] ?? "",
+  });
+  await post(
+    "/chat/completions",
+    { model: `anthropic/${CLAUDE}`, messages },
+    { "x-gateway-session": "release-notes" },
+  );
 
   await recorder.idle();
-  console.log(`Recorded 3 sessions in project "${project.name}".`);
+  console.log(`Recorded 4 sessions in project "${project.name}".`);
   console.log("Run `npm run dashboard` and open http://localhost:3000. Ctrl+C stops the demo.");
 }
 

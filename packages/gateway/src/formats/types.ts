@@ -43,6 +43,8 @@ export interface ApiFormat {
    * Only Chat Completions needs this: it reports usage in a stream only when asked.
    */
   prepareUpstreamBody(body: Record<string, unknown>): Record<string, unknown> | undefined;
+  /** An error body in this API's shape, for errors the gateway sends itself. */
+  errorBody(message: string, type?: string): unknown;
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | undefined {

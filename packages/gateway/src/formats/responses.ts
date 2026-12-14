@@ -1,4 +1,5 @@
 import type { MessageRole, NormalizedMessage, ToolCallRequest, Usage } from "@llm-gateway/shared";
+import { openAiError } from "../errors.ts";
 import type { SseEvent } from "./sse.ts";
 import {
   type ApiFormat,
@@ -204,4 +205,5 @@ export const responses: ApiFormat = {
   parseResponse,
   createAssembler,
   prepareUpstreamBody: () => undefined,
+  errorBody: (message, type) => openAiError(message, type),
 };

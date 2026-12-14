@@ -3,7 +3,34 @@
  * `import type`, so nothing here runs in the browser.
  */
 
-export type ApiKind = "chat.completions" | "responses";
+/** The API the client called: OpenAI Chat Completions, OpenAI Responses or Anthropic Messages. */
+export type ApiKind = "chat.completions" | "responses" | "messages";
+
+export type ProviderName = "openai" | "anthropic" | "openrouter";
+
+/** How one try at a provider ended. */
+export type AttemptOutcome =
+  | "ok"
+  /** The provider answered with an error that retrying won't fix, such as a bad request. */
+  | "final_error"
+  /** A 429, a 5xx or a broken connection: retried, then the next provider is tried. */
+  | "retryable_error"
+  | "timeout"
+  /** The provider's circuit breaker was open, so it was skipped. */
+  | "skipped_open";
+
+/** One try at one provider. A call has one when the first try worked. */
+export interface CallAttempt {
+  readonly provider: ProviderName;
+  readonly model: string;
+  readonly startedAt: string;
+  readonly latencyMs: number;
+  readonly outcome: AttemptOutcome;
+  readonly httpStatus?: number;
+  readonly errorMessage?: string;
+  /** How long the gateway waited before the next try. */
+  readonly waitMs?: number;
+}
 
 export type CallStatus = "ok" | "error" | "aborted";
 
@@ -49,7 +76,7 @@ export interface CallSummary {
   readonly sessionId: string;
   readonly api: ApiKind;
   readonly provider: string;
-  /** The model the client asked for. */
+  /** The model the client asked for, which can be an alias such as `fast`. */
   readonly requestedModel: string;
   /** The model the provider says answered, often a dated snapshot of the requested one. */
   readonly model: string;
@@ -74,6 +101,12 @@ export interface CallSummary {
   readonly lastUserText?: string;
   readonly outputText?: string;
   readonly toolCalls: readonly ToolCallRequest[];
+  /** `provider/model` that answered, or that was tried last when every try failed. */
+  readonly target?: string;
+  /** Why that target was chosen: `alias:<name>`, `prefix`, `model-name` or `default`. */
+  readonly routeRule?: string;
+  /** Every try, in order. Missing on calls recorded before retries existed. */
+  readonly attempts?: readonly CallAttempt[];
 }
 
 export interface CallBody {
@@ -84,6 +117,11 @@ export interface CallBody {
   readonly response: unknown;
   readonly input: readonly NormalizedMessage[];
   readonly output: readonly NormalizedMessage[];
+  /**
+   * Set when the gateway translated the call, such as Chat Completions sent to Anthropic: what
+   * actually went to the provider and what came back, before translation.
+   */
+  readonly upstream?: { readonly request: unknown; readonly response: unknown };
 }
 
 export interface CallDetail extends CallSummary {

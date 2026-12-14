@@ -1,4 +1,11 @@
-import type { ApiKind, CallStatus, NormalizedMessage, ToolStep } from "@llm-gateway/shared";
+import type {
+  ApiKind,
+  CallAttempt,
+  CallStatus,
+  NormalizedMessage,
+  ProviderName,
+  ToolStep,
+} from "@llm-gateway/shared";
 import type { ApiFormat, ParsedRequest, ParsedResponse } from "../formats/types.ts";
 import type { CallRecord, Store } from "../repos/types.ts";
 import { costOf, findPrice } from "./cost.ts";
@@ -8,7 +15,11 @@ import { type SessionIdentity, sessionTitle } from "./session-key.ts";
 export interface CallOutcome {
   readonly callId: string;
   readonly projectId: string;
-  readonly provider: string;
+  readonly provider: ProviderName;
+  /** `provider/model` that answered, or was tried last. */
+  readonly target?: string;
+  readonly routeRule?: string;
+  readonly attempts?: readonly CallAttempt[];
   readonly format: ApiFormat;
   readonly requestBody: Record<string, unknown>;
   readonly request: ParsedRequest;
@@ -21,6 +32,8 @@ export interface CallOutcome {
   readonly errorMessage?: string;
   /** The JSON response, the assembled stream, or the error body. */
   readonly responseBody: unknown;
+  /** What went to the provider and came back, when the gateway translated the call. */
+  readonly upstream?: { readonly request: unknown; readonly response: unknown };
 }
 
 const TEXT_PREVIEW = 300;
@@ -116,6 +129,9 @@ export function createRecorder(store: Store, log: (message: string) => void = co
       ...(lastUser?.text ? { lastUserText: preview(lastUser.text) } : {}),
       ...(parsed.outputText ? { outputText: preview(parsed.outputText) } : {}),
       toolCalls: parsed.toolCalls,
+      ...(outcome.target ? { target: outcome.target } : {}),
+      ...(outcome.routeRule ? { routeRule: outcome.routeRule } : {}),
+      ...(outcome.attempts ? { attempts: [...outcome.attempts] } : {}),
     };
 
     const newSteps = await updateToolSteps(outcome, call, request.messages, parsed);
@@ -127,6 +143,7 @@ export function createRecorder(store: Store, log: (message: string) => void = co
       response: outcome.responseBody ?? null,
       input: request.messages,
       output: parsed.output,
+      ...(outcome.upstream ? { upstream: outcome.upstream } : {}),
     });
     await store.sessions.applyCall({
       sessionId: session.id,

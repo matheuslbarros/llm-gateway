@@ -143,6 +143,8 @@ describe("sessions, turns and tool steps", () => {
         { kind: "text", text: "Done" },
         { kind: "text", text: "Again" },
       ],
+      // The client retries here, not the gateway.
+      reliability: { retryMax: 0 },
     });
     const g = gateway;
     const raw = { model: "m", messages: [{ role: "user", content: "hi" }] };
