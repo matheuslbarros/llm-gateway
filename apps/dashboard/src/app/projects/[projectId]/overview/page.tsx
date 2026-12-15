@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ColumnChart } from "@/components/charts/column-chart";
 import { LineChart } from "@/components/charts/line-chart";
 import { EmptyState, ErrorState } from "@/components/error-state";
+import { LiveUpdates } from "@/components/live-updates";
 import { ProjectTabs, RangePicker, rangeFrom, ShareBar } from "@/components/page-nav";
 import { Stat } from "@/components/stat";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -160,14 +161,17 @@ export default async function OverviewPage({
   return (
     <div className="space-y-5">
       <div className="space-y-3">
-        <div>
-          <p className="text-xs text-faint">
-            <Link href="/" className="hover:text-ink">
-              Projects
-            </Link>{" "}
-            /
-          </p>
-          <h1 className="text-xl font-semibold tracking-tight">{project?.name ?? projectId}</h1>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs text-faint">
+              <Link href="/" className="hover:text-ink">
+                Projects
+              </Link>{" "}
+              /
+            </p>
+            <h1 className="text-xl font-semibold tracking-tight">{project?.name ?? projectId}</h1>
+          </div>
+          <LiveUpdates projectId={projectId} />
         </div>
         <ProjectTabs projectId={projectId} current="overview" />
       </div>

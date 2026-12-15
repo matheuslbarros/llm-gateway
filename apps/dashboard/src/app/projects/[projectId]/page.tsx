@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { EmptyState, ErrorState } from "@/components/error-state";
+import { LiveUpdates } from "@/components/live-updates";
 import { ProjectTabs } from "@/components/page-nav";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -42,7 +42,7 @@ export default async function SessionsPage({
             </p>
             <h1 className="text-xl font-semibold tracking-tight">{project?.name ?? projectId}</h1>
           </div>
-          <AutoRefresh />
+          <LiveUpdates projectId={projectId} />
         </div>
         <ProjectTabs projectId={projectId} current="sessions" />
       </div>

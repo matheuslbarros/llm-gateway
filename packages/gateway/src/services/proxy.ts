@@ -173,6 +173,7 @@ export async function proxyCall(
 
   res.setHeader("x-gateway-request-id", callId);
   res.setHeader("x-gateway-session-id", session.id);
+  recorder.started({ projectId: project.id, sessionId: session.id, callId, at: startedAt });
 
   let answer: Answer | undefined;
   let failure: Failure | undefined;

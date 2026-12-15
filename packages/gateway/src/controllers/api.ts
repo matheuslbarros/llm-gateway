@@ -2,6 +2,7 @@ import type {
   CallDetail,
   Issue,
   IssuesReport,
+  LiveEvent,
   Page,
   ProjectOverview,
   ProjectSettings,
@@ -20,6 +21,7 @@ import {
   DEFAULT_SETTINGS,
   detectSessionIssues,
 } from "../services/issues.ts";
+import type { LiveFeed } from "../services/live.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject, toProjectSummary } from "../services/projects.ts";
 import type { Breakers } from "../services/reliability.ts";
@@ -46,6 +48,15 @@ const providersSchema = z.object({ days: daysSchema, projectId: z.string().optio
 
 const issuesSchema = z.object({ days: daysSchema });
 
+const liveSchema = z.object({
+  projectId: z.string().optional(),
+  sessionId: z.string().optional(),
+  lastEventId: z.string().optional(),
+});
+
+/** A comment line now and then keeps proxies from closing a quiet stream. */
+const LIVE_HEARTBEAT_MS = 15_000;
+
 const settingsSchema = z.object({
   thresholds: z.object({
     toolLoopRepeats: z.number().int().min(2).max(100),
@@ -65,6 +76,7 @@ export interface ApiDeps {
   readonly store: Store;
   readonly providers: readonly ProviderConfig[];
   readonly breakers: Breakers;
+  readonly live: LiveFeed;
 }
 
 const priceSchema = z.object({
@@ -95,7 +107,7 @@ function param(req: Request, name: string): string {
 }
 
 /** The read API the dashboard uses, plus creating projects and setting prices. */
-export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
+export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router {
   const router = Router();
 
   router.get("/projects", async function listProjects(_req: Request, res: Response) {
@@ -204,6 +216,42 @@ export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
       providers: buildProviderHealth(calls, providers, breakers.status()),
     };
     res.json(report);
+  });
+
+  /**
+   * Server-sent events for the dashboard: one event when a call starts and one when it is
+   * recorded. Resumes from `Last-Event-ID`, or sends `reset` when what was missed is gone.
+   */
+  router.get("/live", function liveStream(req: Request, res: Response) {
+    const query = liveSchema.parse(req.query);
+    const lastEventId = req.header("last-event-id") ?? query.lastEventId;
+    const wanted = (event: LiveEvent) =>
+      (!query.projectId || event.projectId === query.projectId) &&
+      (!query.sessionId || event.sessionId === query.sessionId);
+    const send = (event: LiveEvent) => {
+      if (wanted(event)) {
+        res.write(`id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+      }
+    };
+
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+      "x-accel-buffering": "no",
+    });
+    res.write("retry: 2000\n\n");
+    if (lastEventId) {
+      const missed = live.since(lastEventId);
+      if (missed) for (const event of missed) send(event);
+      else res.write(`event: reset\ndata: {}\n\n`);
+    }
+    const unsubscribe = live.subscribe(send);
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), LIVE_HEARTBEAT_MS);
+    req.on("close", () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
   });
 
   router.get("/sessions/:sessionId", async function getSession(req: Request, res: Response) {

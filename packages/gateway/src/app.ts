@@ -72,7 +72,12 @@ export function createApp(deps: AppDeps): express.Express {
     "/api",
     requireAdminToken(deps.adminToken),
     express.json(),
-    apiRouter({ store: deps.store, providers: deps.providers, breakers }),
+    apiRouter({
+      store: deps.store,
+      providers: deps.providers,
+      breakers,
+      live: deps.recorder.live,
+    }),
   );
 
   app.use(function handleError(error: unknown, req: Request, res: Response, _next: NextFunction) {

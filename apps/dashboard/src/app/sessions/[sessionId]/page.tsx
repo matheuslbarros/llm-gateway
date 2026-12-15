@@ -1,10 +1,10 @@
 import type { SessionDetail, ToolStep } from "@llm-gateway/shared";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { CallView } from "@/components/call-view";
 import { ErrorState } from "@/components/error-state";
 import { IssueList } from "@/components/issue-list";
+import { LiveUpdates } from "@/components/live-updates";
 import { Stat } from "@/components/stat";
 import { Timeline } from "@/components/timeline";
 import { ToolStepView } from "@/components/tool-step-view";
@@ -58,7 +58,7 @@ export default async function SessionPage({
             {session.id} · {session.models.join(", ")}
           </p>
         </div>
-        <AutoRefresh />
+        <LiveUpdates sessionId={session.id} />
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">

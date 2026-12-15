@@ -98,6 +98,10 @@ const toolResults: Record<string, string[]> = {
   ],
 };
 
+/** How often the demo adds a call once its sample sessions are in, and how many it adds. */
+const LIVE_EVERY_MS = 10_000;
+const LIVE_CALLS = 60;
+
 async function main(): Promise<void> {
   const fake = await startFakeProvider({ script, eventDelayMs: 25 });
   const store = createMemoryStore();
@@ -223,6 +227,23 @@ async function main(): Promise<void> {
   await recorder.idle();
   console.log(`Recorded 4 sessions in project "${project.name}".`);
   console.log("Run `npm run dashboard` and open http://localhost:3000. Ctrl+C stops the demo.");
+
+  // A slow trickle of calls into one more session, so the dashboard's live updates have
+  // something to show. It stops after a while so a forgotten demo goes quiet.
+  const liveMessages: Item[] = [{ role: "user", content: "Keep an eye on the nightly build." }];
+  console.log(
+    `Adding a call to the "Keep an eye on the nightly build" session every ${LIVE_EVERY_MS / 1000}s.`,
+  );
+  for (let index = 0; index < LIVE_CALLS; index += 1) {
+    await sleep(LIVE_EVERY_MS);
+    const answer = await post(
+      "/chat/completions",
+      { model: MODEL, messages: liveMessages },
+      { "x-gateway-session": "nightly-build" },
+    );
+    const message = ((answer.choices as Item[] | undefined)?.[0]?.message ?? {}) as Item;
+    liveMessages.push(message, { role: "user", content: `Check ${index + 2}: anything new?` });
+  }
 }
 
 main().catch((error: unknown) => {

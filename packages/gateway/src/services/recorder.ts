@@ -10,6 +10,7 @@ import type { ApiFormat, ParsedRequest, ParsedResponse } from "../formats/types.
 import type { CallRecord, Store } from "../repos/types.ts";
 import { costOf, findPrice } from "./cost.ts";
 import { newId } from "./keys.ts";
+import { createLiveFeed, type LiveFeed } from "./live.ts";
 import { type SessionIdentity, sessionTitle } from "./session-key.ts";
 
 export interface CallOutcome {
@@ -75,7 +76,11 @@ const EMPTY_RESPONSE: ParsedResponse = { output: [], outputText: "", toolCalls: 
  * share of the session totals. Calls of one session are written one at a time, in the order
  * they finish, because each call's turn and sequence come from the session so far.
  */
-export function createRecorder(store: Store, log: (message: string) => void = console.error) {
+export function createRecorder(
+  store: Store,
+  log: (message: string) => void = console.error,
+  live: LiveFeed = createLiveFeed(),
+) {
   const queues = new Map<string, Promise<void>>();
 
   async function write(outcome: CallOutcome): Promise<void> {
@@ -214,6 +219,16 @@ export function createRecorder(store: Store, log: (message: string) => void = co
     const previous = queues.get(outcome.session.id) ?? Promise.resolve();
     const next = previous
       .then(() => write(outcome))
+      .then(() =>
+        live.publish({
+          type: "call.recorded",
+          projectId: outcome.projectId,
+          sessionId: outcome.session.id,
+          callId: outcome.callId,
+          at: outcome.endedAt.toISOString(),
+        }),
+      )
+      .then(() => undefined)
       .catch((error: unknown) => {
         log(`Could not record call ${outcome.callId}: ${String(error)}`);
       });
@@ -229,7 +244,12 @@ export function createRecorder(store: Store, log: (message: string) => void = co
     await Promise.all([...queues.values()]);
   }
 
-  return { record, idle };
+  /** Tells live viewers a call has begun, before its answer arrives. */
+  function started(event: { projectId: string; sessionId: string; callId: string; at: Date }) {
+    live.publish({ type: "call.started", ...event, at: event.at.toISOString() });
+  }
+
+  return { record, idle, started, live };
 }
 
 export type Recorder = ReturnType<typeof createRecorder>;

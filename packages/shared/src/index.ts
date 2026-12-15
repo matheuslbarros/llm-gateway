@@ -351,3 +351,16 @@ export interface IssuesReport {
   /** Newest first. */
   readonly issues: readonly Issue[];
 }
+
+export type LiveEventType = "call.started" | "call.recorded";
+
+/** Sent over the live stream so a dashboard page can reload when its data changes. */
+export interface LiveEvent {
+  /** `<boot>:<n>`: a gateway restart starts a new boot, so old ids can't be resumed. */
+  readonly id: string;
+  readonly type: LiveEventType;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly callId: string;
+  readonly at: string;
+}

@@ -1,6 +1,6 @@
 import type { BreakerState, ProviderHealth } from "@llm-gateway/shared";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { ErrorState } from "@/components/error-state";
+import { LiveUpdates } from "@/components/live-updates";
 import { RangePicker, rangeFrom } from "@/components/page-nav";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -142,7 +142,7 @@ export default async function ProvidersPage({
             Every try at every provider, across all projects. The breaker shows its state right now.
           </p>
         </div>
-        <AutoRefresh />
+        <LiveUpdates />
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker basePath="/providers" days={days} />

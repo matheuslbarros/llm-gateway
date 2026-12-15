@@ -77,7 +77,7 @@ export default async function IssuesPage({
 
   return (
     <div className="space-y-5">
-      <ProjectHeader projectId={projectId} current="issues" />
+      <ProjectHeader projectId={projectId} current="issues" live />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangePicker basePath={basePath} days={days} />
         <Link

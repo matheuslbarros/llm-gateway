@@ -21,8 +21,15 @@ export class GatewayError extends Error {
   }
 }
 
-function gatewayUrl(): string {
+export function gatewayUrl(): string {
   return (process.env.GATEWAY_URL ?? "http://127.0.0.1:4000").replace(/\/$/, "");
+}
+
+/** Headers that sign a server-side request to the gateway's API. */
+export function adminHeaders(): Headers {
+  const headers = new Headers();
+  if (process.env.ADMIN_TOKEN) headers.set("authorization", `Bearer ${process.env.ADMIN_TOKEN}`);
+  return headers;
 }
 
 /** Calls the gateway's read API from the server. The admin token never reaches the browser. */
