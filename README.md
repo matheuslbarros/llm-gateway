@@ -4,6 +4,8 @@
 
 A local gateway that sits between your agent and OpenAI, Anthropic or OpenRouter, records every call in full, and a dashboard where you follow a whole agent session step by step: what it cost, whether it worked, which tools it called, and where it looped, retried, failed or got cut off.
 
+![The dashboard replaying an agent session: three model calls and five tool steps fill a timeline, one call fails with a 503 and falls back to Claude, the cost and token totals add up, and a Retry storm flag appears](docs/session.svg)
+
 ## Status
 
 | #   | Milestone                         | State                                                                                 |
@@ -160,6 +162,7 @@ Everything is in `.env.example`. The ones you're most likely to change:
 | `npm test`                         | All tests, offline                                |
 | `npm run typecheck`                | TypeScript for every package                      |
 | `npm run lint` / `npm run format`  | Biome                                             |
+| `npm run readme:svg`               | Redraws `docs/session.svg`, the README animation  |
 
 ## Known limits
 
