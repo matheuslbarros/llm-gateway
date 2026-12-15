@@ -45,8 +45,12 @@ export function identifySession(
     const firstUser = request.messages.find((m) => m.role === "user")?.text ?? "";
     key = `auto_${sha256(`${system}\u0000${firstUser}`).slice(0, 24)}`;
   }
-  const id = `ses_${sha256(`${projectId}\u0000${source}\u0000${key}`).slice(0, 24)}`;
-  return { id, key, source };
+  return { id: sessionIdFor(projectId, source, key), key, source };
+}
+
+/** The session's id, the same for every call and event that names the same session. */
+export function sessionIdFor(projectId: string, source: SessionSource, key: string): string {
+  return `ses_${sha256(`${projectId}\u0000${source}\u0000${key}`).slice(0, 24)}`;
 }
 
 /** A short title for the session list, from the first user message. */

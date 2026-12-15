@@ -1,4 +1,4 @@
-import type { CallBody, ModelPrice, ToolStep } from "@llm-gateway/shared";
+import type { CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
 import type {
   CallRecord,
   ProjectRecord,
@@ -17,6 +17,7 @@ export function createMemoryStore(): Store {
   const bodies = new Map<string, CallBody>();
   const sessions = new Map<string, SessionRecord>();
   const toolSteps = new Map<string, ToolStep>();
+  const events = new Map<string, StepEvent>();
   const prices = new Map<string, ModelPrice>();
 
   function byTimeDesc<T>(items: T[], time: (item: T) => string): T[] {
@@ -208,6 +209,23 @@ export function createMemoryStore(): Store {
         const wanted = new Set(sessionIds);
         for (const step of [...toolSteps.values()]) {
           if (wanted.has(step.sessionId)) toolSteps.delete(step.id);
+        }
+      },
+    },
+    events: {
+      async insertMany(list) {
+        for (const event of list) events.set(event.id, event);
+      },
+      async listBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        return [...events.values()]
+          .filter((e) => wanted.has(e.sessionId))
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      },
+      async deleteBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        for (const event of [...events.values()]) {
+          if (wanted.has(event.sessionId)) events.delete(event.id);
         }
       },
     },

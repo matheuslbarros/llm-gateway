@@ -121,10 +121,32 @@ export const toolStepSchema = new Schema(
     durationMs: Number,
     result: String,
     looksLikeError: { type: Boolean, default: false },
+    timing: String,
+    reportedError: String,
   },
   options,
 );
 toolStepSchema.index({ sessionId: 1, toolCallId: 1 });
+
+export const stepEventSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    projectId: { type: String, required: true },
+    sessionId: { type: String, required: true },
+    kind: { type: String, enum: ["tool", "step"], required: true },
+    name: { type: String, required: true },
+    toolCallId: String,
+    startedAt: { type: String, required: true },
+    endedAt: { type: String, required: true },
+    durationMs: { type: Number, required: true },
+    status: { type: String, enum: ["ok", "error"], required: true },
+    error: String,
+    attributes: Schema.Types.Mixed,
+    receivedAt: { type: String, required: true },
+  },
+  options,
+);
+stepEventSchema.index({ sessionId: 1, startedAt: 1 });
 
 export const priceSchema = new Schema(
   {

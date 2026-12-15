@@ -159,8 +159,20 @@ async function main(): Promise<void> {
     return (completed?.response ?? {}) as Item;
   }
 
-  /** Plays one agent turn: call, run the tools it asks for, send results, until it answers. */
-  async function agentTurn(input: Item[], cacheKey: string): Promise<void> {
+  /** Reports the app's own steps, the way an agent harness would after each tool run. */
+  async function report(cacheKey: string, events: Item[]): Promise<void> {
+    await fetch(`http://127.0.0.1:${PORT}/v1/events`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({ session: cacheKey, sessionSource: "cache_key", events }),
+    });
+  }
+
+  /**
+   * Plays one agent turn: call, run the tools it asks for, send results, until it answers.
+   * With `reportSteps`, it also sends each tool run's exact times to /v1/events.
+   */
+  async function agentTurn(input: Item[], cacheKey: string, reportSteps = false): Promise<void> {
     for (;;) {
       const response = await post("/responses", {
         model: MODEL,
@@ -175,18 +187,51 @@ async function main(): Promise<void> {
       const toolCalls = output.filter((item) => item.type === "function_call");
       if (toolCalls.length === 0) return;
       for (const call of toolCalls) {
+        const startedAt = new Date();
         await sleep(120 + Math.random() * 500);
         const result = toolResults[String(call.name)]?.shift() ?? "ok";
         input.push({ type: "function_call_output", call_id: call.call_id, output: result });
+        if (reportSteps) {
+          const failed = result.startsWith("Error") || result.includes("FAILED");
+          await report(cacheKey, [
+            {
+              name: call.name,
+              toolCallId: call.call_id,
+              startedAt: startedAt.toISOString(),
+              endedAt: new Date().toISOString(),
+              status: failed ? "error" : "ok",
+              ...(failed ? { error: result.split("\n")[0] } : {}),
+            },
+          ]);
+        }
       }
     }
   }
 
+  // Session 1 reports its steps to /v1/events, so its tool times are exact.
   const session1: Item[] = [{ role: "user", content: "The add test fails. Can you fix calc.py?" }];
-  await agentTurn(session1, "agent-harness-demo-1");
+  const contextStart = new Date();
+  await sleep(180);
+  await report("agent-harness-demo-1", [
+    {
+      name: "load project memory",
+      startedAt: contextStart.toISOString(),
+      endedAt: new Date().toISOString(),
+      attributes: { files: 3, source: "AGENTS.md" },
+    },
+  ]);
+  await agentTurn(session1, "agent-harness-demo-1", true);
+  const approvalStart = new Date();
   await sleep(800);
+  await report("agent-harness-demo-1", [
+    {
+      name: "wait for the user",
+      startedAt: approvalStart.toISOString(),
+      endedAt: new Date().toISOString(),
+    },
+  ]);
   session1.push({ role: "user", content: "Now add a test for dividing by zero." });
-  await agentTurn(session1, "agent-harness-demo-1");
+  await agentTurn(session1, "agent-harness-demo-1", true);
 
   await agentTurn(
     [{ role: "user", content: "Look up how pytest fixture scopes work." }],

@@ -9,7 +9,8 @@ import { responses } from "./formats/responses.ts";
 import { requireAdminToken, requireProjectKey } from "./middleware/auth.ts";
 import { createThinkingCache } from "./providers/anthropic-translate.ts";
 import type { ProviderConfig } from "./providers/index.ts";
-import type { Store } from "./repos/types.ts";
+import type { ProjectRecord, Store } from "./repos/types.ts";
+import { eventsBodySchema, recordEvents } from "./services/events.ts";
 import type { Recorder } from "./services/recorder.ts";
 import {
   type Breakers,
@@ -60,10 +61,21 @@ export function createApp(deps: AppDeps): express.Express {
   for (const format of [chatCompletions, responses, messages]) {
     app.post(`/v1${format.path}`, projectKey, rawBody, proxyHandler(proxyDeps, format));
   }
+  app.post(
+    "/v1/events",
+    projectKey,
+    express.json({ limit: "1mb" }),
+    async function postEvents(req: Request, res: Response) {
+      const project = res.locals.project as ProjectRecord;
+      const body = eventsBodySchema.parse(req.body);
+      const events = await recordEvents(deps.store, deps.recorder.live, project.id, body);
+      res.status(202).json({ accepted: events.length, sessionId: events[0]?.sessionId });
+    },
+  );
   app.use("/v1", function unknownRoute(req: Request) {
     throw new HttpError(
       404,
-      `The gateway doesn't serve ${req.method} /v1${req.path} yet. It serves POST /v1/chat/completions, /v1/responses and /v1/messages.`,
+      `The gateway doesn't serve ${req.method} /v1${req.path} yet. It serves POST /v1/chat/completions, /v1/responses, /v1/messages and /v1/events.`,
       "invalid_request_error",
     );
   });

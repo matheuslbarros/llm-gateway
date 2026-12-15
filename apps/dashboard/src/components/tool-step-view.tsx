@@ -10,12 +10,17 @@ export function ToolStepView({ step, basePath }: { step: ToolStep; basePath: str
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="tool">tool</Badge>
         <span className="font-mono text-sm text-tool">{step.name}</span>
-        {step.looksLikeError ? <Badge tone="bad">looks like an error</Badge> : null}
+        {step.looksLikeError ? (
+          <Badge tone="bad">{step.timing === "exact" ? "failed" : "looks like an error"}</Badge>
+        ) : null}
+        {step.timing === "exact" ? <Badge tone="good">timed by the app</Badge> : null}
         {step.resolvedByCallId ? null : <Badge tone="warn">no result yet</Badge>}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div>
-          <dt className="text-[11px] uppercase tracking-wide text-faint">Time between calls</dt>
+          <dt className="text-[11px] uppercase tracking-wide text-faint">
+            {step.timing === "exact" ? "Run time" : "Time between calls"}
+          </dt>
           <dd className="font-mono text-[13px] text-ink">{formatDuration(step.durationMs)}</dd>
         </div>
         <div>
@@ -51,6 +56,14 @@ export function ToolStepView({ step, basePath }: { step: ToolStep; basePath: str
           </dd>
         </div>
       </dl>
+      {step.reportedError ? (
+        <section>
+          <h3 className="mb-2 text-xs font-medium text-bad">Error the app reported</h3>
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-bad/40 bg-canvas p-3 font-mono text-[11px] text-muted">
+            {step.reportedError}
+          </pre>
+        </section>
+      ) : null}
       <section>
         <h3 className="mb-2 text-xs font-medium text-muted">Arguments</h3>
         <pre className="max-h-72 overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-[11px] text-muted">
@@ -64,8 +77,9 @@ export function ToolStepView({ step, basePath }: { step: ToolStep; basePath: str
         </pre>
       </section>
       <p className="text-xs text-faint">
-        The gateway never sees the tool run. Its time is the gap between the two calls, so it also
-        includes anything else the app did in between, like waiting for your approval.
+        {step.timing === "exact"
+          ? "The app reported this tool run's start and end, so the time is the tool's own."
+          : "The gateway never sees the tool run. Its time is the gap between the two calls, so it also includes anything else the app did in between, like waiting for your approval. The app can send exact times to /v1/events."}
       </p>
     </div>
   );

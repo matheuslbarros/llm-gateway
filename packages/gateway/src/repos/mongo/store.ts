@@ -1,4 +1,4 @@
-import type { CallBody, ModelPrice, ToolStep } from "@llm-gateway/shared";
+import type { CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
 import mongoose, { type Connection } from "mongoose";
 import type { CallRecord, ProjectRecord, SessionRecord, Store } from "../types.ts";
 import {
@@ -7,6 +7,7 @@ import {
   priceSchema,
   projectSchema,
   sessionSchema,
+  stepEventSchema,
   toolStepSchema,
 } from "./schemas.ts";
 
@@ -28,6 +29,7 @@ export function createModels(connection: Connection) {
     Body: connection.model("Body", bodySchema, "bodies"),
     Session: connection.model("Session", sessionSchema, "sessions"),
     ToolStep: connection.model("ToolStep", toolStepSchema, "tool_steps"),
+    StepEvent: connection.model("StepEvent", stepEventSchema, "step_events"),
     Price: connection.model("Price", priceSchema, "prices"),
   };
 }
@@ -212,6 +214,22 @@ export async function createMongoStore(uri: string): Promise<Store> {
       async deleteBySessions(sessionIds) {
         if (sessionIds.length > 0) {
           await m.ToolStep.deleteMany({ sessionId: { $in: [...sessionIds] } });
+        }
+      },
+    },
+    events: {
+      async insertMany(list) {
+        if (list.length > 0) await m.StepEvent.insertMany(list.map((event) => toDoc(event)));
+      },
+      async listBySessions(sessionIds) {
+        const docs = await m.StepEvent.find({ sessionId: { $in: [...sessionIds] } })
+          .sort({ startedAt: 1 })
+          .lean();
+        return docs.map((doc) => fromDoc<StepEvent>(doc));
+      },
+      async deleteBySessions(sessionIds) {
+        if (sessionIds.length > 0) {
+          await m.StepEvent.deleteMany({ sessionId: { $in: [...sessionIds] } });
         }
       },
     },

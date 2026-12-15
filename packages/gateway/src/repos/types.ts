@@ -5,6 +5,7 @@ import type {
   ProjectSettings,
   ProjectSummary,
   SessionSummary,
+  StepEvent,
   ToolStep,
 } from "@llm-gateway/shared";
 
@@ -112,6 +113,13 @@ export interface ToolStepRepo {
   deleteBySessions(sessionIds: readonly string[]): Promise<void>;
 }
 
+export interface EventRepo {
+  insertMany(events: readonly StepEvent[]): Promise<void>;
+  /** Events of these sessions by start time. */
+  listBySessions(sessionIds: readonly string[]): Promise<StepEvent[]>;
+  deleteBySessions(sessionIds: readonly string[]): Promise<void>;
+}
+
 export interface PriceRepo {
   list(): Promise<ModelPrice[]>;
   upsert(price: ModelPrice): Promise<void>;
@@ -124,6 +132,7 @@ export interface Store {
   readonly bodies: BodyRepo;
   readonly sessions: SessionRepo;
   readonly toolSteps: ToolStepRepo;
+  readonly events: EventRepo;
   readonly prices: PriceRepo;
   close(): Promise<void>;
 }

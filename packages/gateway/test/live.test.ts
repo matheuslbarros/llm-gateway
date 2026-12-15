@@ -8,7 +8,7 @@ function sample(n: number) {
     type: "call.recorded",
     projectId: "prj_1",
     sessionId: "ses_1",
-    callId: `call_${n}`,
+    itemId: `call_${n}`,
     at: "2026-12-15T10:00:00.000Z",
   } as const;
 }
@@ -19,13 +19,13 @@ describe("live feed", () => {
     const first = feed.publish(sample(1));
     feed.publish(sample(2));
     const third = feed.publish(sample(3));
-    expect(feed.since(first.id)?.map((e) => e.callId)).toEqual(["call_2", "call_3"]);
+    expect(feed.since(first.id)?.map((e) => e.itemId)).toEqual(["call_2", "call_3"]);
     expect(feed.since(third.id)).toEqual([]);
 
     feed.publish(sample(4));
     feed.publish(sample(5));
     expect(feed.since(first.id)).toBeUndefined();
-    expect(feed.since(third.id)?.map((e) => e.callId)).toEqual(["call_4", "call_5"]);
+    expect(feed.since(third.id)?.map((e) => e.itemId)).toEqual(["call_4", "call_5"]);
   });
 
   it("refuses ids from another run of the gateway", () => {
@@ -39,7 +39,7 @@ describe("live feed", () => {
   it("stops calling a listener once it unsubscribes", () => {
     const feed = createLiveFeed();
     const seen: string[] = [];
-    const stop = feed.subscribe((event) => seen.push(event.callId));
+    const stop = feed.subscribe((event) => seen.push(event.itemId));
     feed.publish(sample(1));
     stop();
     feed.publish(sample(2));
@@ -114,7 +114,7 @@ describe("GET /api/live", () => {
     expect(frames.map((f) => f.event)).toEqual(["call.started", "call.recorded"]);
     const events = frames.map((f) => JSON.parse(f.data ?? "{}") as LiveEvent);
     expect(events.every((event) => event.sessionId === sessionId)).toBe(true);
-    expect(events[0]?.callId).toBe(events[1]?.callId);
+    expect(events[0]?.itemId).toBe(events[1]?.itemId);
     expect(frames[1]?.id).toBe(events[1]?.id);
   });
 

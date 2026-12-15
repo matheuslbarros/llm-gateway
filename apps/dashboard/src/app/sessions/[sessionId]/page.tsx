@@ -6,6 +6,7 @@ import { ErrorState } from "@/components/error-state";
 import { IssueList } from "@/components/issue-list";
 import { LiveUpdates } from "@/components/live-updates";
 import { Stat } from "@/components/stat";
+import { StepEventView } from "@/components/step-event-view";
 import { Timeline } from "@/components/timeline";
 import { ToolStepView } from "@/components/tool-step-view";
 import { Badge } from "@/components/ui/badge";
@@ -128,6 +129,8 @@ async function DetailPane({
   if (!selectedId) return <p className="text-sm text-muted">Pick a row to see it here.</p>;
   const toolStep = detail.toolSteps.find((s) => s.id === selectedId);
   if (toolStep) return <ToolStepView step={toolStep} basePath={basePath} />;
+  const event = detail.events.find((e) => e.id === selectedId);
+  if (event) return <StepEventView event={event} />;
   const call = await load(() => api.getCall(selectedId));
   if (!call.ok) return <ErrorState title="Can't load this call" message={call.message} />;
   return <CallView call={call.data} />;
@@ -166,6 +169,7 @@ function Legend() {
   const items = [
     ["bg-call", "call"],
     ["bg-tool/80", "tool step"],
+    ["bg-turn/70", "app step"],
     ["bg-warn", "cut off or aborted"],
     ["bg-bad", "error"],
   ] as const;

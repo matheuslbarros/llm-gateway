@@ -224,7 +224,7 @@ export function createRecorder(
           type: "call.recorded",
           projectId: outcome.projectId,
           sessionId: outcome.session.id,
-          callId: outcome.callId,
+          itemId: outcome.callId,
           at: outcome.endedAt.toISOString(),
         }),
       )
@@ -246,7 +246,13 @@ export function createRecorder(
 
   /** Tells live viewers a call has begun, before its answer arrives. */
   function started(event: { projectId: string; sessionId: string; callId: string; at: Date }) {
-    live.publish({ type: "call.started", ...event, at: event.at.toISOString() });
+    live.publish({
+      type: "call.started",
+      projectId: event.projectId,
+      sessionId: event.sessionId,
+      itemId: event.callId,
+      at: event.at.toISOString(),
+    });
   }
 
   return { record, idle, started, live };

@@ -15,6 +15,7 @@ import { z } from "zod";
 import { HttpError } from "../errors.ts";
 import type { ProviderConfig } from "../providers/index.ts";
 import type { ProjectRecord, SessionRecord, Store } from "../repos/types.ts";
+import { mergeToolEvents } from "../services/events.ts";
 import {
   costlySessions,
   countByKind,
@@ -165,11 +166,13 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
     const sessions = await store.sessions.listActiveSince(project.id, since, ISSUE_SESSION_LIMIT);
     const ids = sessions.map((s) => s.id);
-    const [calls, steps, prices] = await Promise.all([
+    const [calls, recordedSteps, events, prices] = await Promise.all([
       store.calls.listBySessions(ids),
       store.toolSteps.listBySessions(ids),
+      store.events.listBySessions(ids),
       store.prices.list(),
     ]);
+    const { steps } = mergeToolEvents(recordedSteps, events);
     const issues: Issue[] = [
       ...sessions.flatMap((session) =>
         detectSessionIssues(
@@ -258,18 +261,21 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     const sessionId = param(req, "sessionId");
     const session = await store.sessions.findById(sessionId);
     if (!session) throw new HttpError(404, "No such session.");
-    const [calls, toolSteps, project, prices] = await Promise.all([
+    const [calls, recordedSteps, reported, project, prices] = await Promise.all([
       store.calls.listBySession(sessionId),
       store.toolSteps.listBySession(sessionId),
+      store.events.listBySessions([sessionId]),
       store.projects.findById(session.projectId),
       store.prices.list(),
     ]);
+    const { steps: toolSteps, events } = mergeToolEvents(recordedSteps, reported);
     const thresholds = project ? settingsOf(project).thresholds : DEFAULT_SETTINGS.thresholds;
     const issues = detectSessionIssues({ session, calls, toolSteps }, thresholds, prices);
     const detail: SessionDetail = {
       session: toSessionSummary(session),
       calls,
       toolSteps,
+      events,
       issues,
     };
     res.json(detail);

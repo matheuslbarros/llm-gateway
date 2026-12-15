@@ -145,8 +145,36 @@ export interface ToolStep {
   readonly endedAt?: string;
   readonly durationMs?: number;
   readonly result?: string;
-  /** A guess from the result's text; the client can't mark errors yet. */
+  /** A guess from the result's text, or the app's own word when it reported the step. */
   readonly looksLikeError: boolean;
+  /**
+   * `exact` when the app reported the tool's own start and end through `/v1/events`; the
+   * times above are then the app's. Otherwise the gap between the two calls.
+   */
+  readonly timing?: "exact";
+  /** The error the app reported for this tool run, if any. */
+  readonly reportedError?: string;
+}
+
+/**
+ * Something the app did between calls, reported through `POST /v1/events`: a tool run with its
+ * exact times, or a step of its own, like planning, retrieval or waiting for a person.
+ */
+export interface StepEvent {
+  readonly id: string;
+  readonly projectId: string;
+  readonly sessionId: string;
+  /** `tool` with a `toolCallId` sharpens that tool step; `step` is a step of the app's own. */
+  readonly kind: "tool" | "step";
+  readonly name: string;
+  readonly toolCallId?: string;
+  readonly startedAt: string;
+  readonly endedAt: string;
+  readonly durationMs: number;
+  readonly status: "ok" | "error";
+  readonly error?: string;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+  readonly receivedAt: string;
 }
 
 /**
@@ -179,6 +207,8 @@ export interface SessionDetail {
   readonly session: SessionSummary;
   readonly calls: readonly CallSummary[];
   readonly toolSteps: readonly ToolStep[];
+  /** The app's own steps, reported through `/v1/events`. Tool reports are merged into `toolSteps`. */
+  readonly events: readonly StepEvent[];
   /** Patterns found in this session. Costly-session checks need the whole project, so they are left out. */
   readonly issues: readonly Issue[];
 }
@@ -352,7 +382,7 @@ export interface IssuesReport {
   readonly issues: readonly Issue[];
 }
 
-export type LiveEventType = "call.started" | "call.recorded";
+export type LiveEventType = "call.started" | "call.recorded" | "step.recorded";
 
 /** Sent over the live stream so a dashboard page can reload when its data changes. */
 export interface LiveEvent {
@@ -361,6 +391,7 @@ export interface LiveEvent {
   readonly type: LiveEventType;
   readonly projectId: string;
   readonly sessionId: string;
-  readonly callId: string;
+  /** The call, or the reported step for `step.recorded`. */
+  readonly itemId: string;
   readonly at: string;
 }

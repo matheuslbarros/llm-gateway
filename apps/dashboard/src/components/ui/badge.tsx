@@ -13,6 +13,7 @@ const badgeVariants = cva(
         bad: "border-bad/30 bg-bad/10 text-bad",
         call: "border-call/30 bg-call/10 text-call",
         tool: "border-tool/30 bg-tool/10 text-tool",
+        step: "border-turn/30 bg-turn/10 text-turn",
       },
     },
     defaultVariants: { tone: "neutral" },

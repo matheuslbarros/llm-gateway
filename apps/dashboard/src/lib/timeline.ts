@@ -1,4 +1,4 @@
-import type { CallSummary, SessionDetail, ToolStep } from "@llm-gateway/shared";
+import type { CallSummary, SessionDetail, StepEvent, ToolStep } from "@llm-gateway/shared";
 
 export type TimelineRow =
   | { readonly kind: "turn"; readonly key: string; readonly turn: number; readonly text: string }
@@ -15,6 +15,13 @@ export type TimelineRow =
       readonly step: ToolStep;
       readonly offset: number;
       readonly width: number;
+    }
+  | {
+      readonly kind: "event";
+      readonly key: string;
+      readonly event: StepEvent;
+      readonly offset: number;
+      readonly width: number;
     };
 
 export interface Timeline {
@@ -26,18 +33,23 @@ export interface Timeline {
 const MIN_WIDTH = 0.6;
 
 /**
- * Lays a session out as rows for the waterfall: a header per turn, each call in order, and
- * under each call the tool steps it asked for. Offsets and widths are percentages of the
- * session's whole span, so bars line up across rows.
+ * Lays a session out as rows for the waterfall: a header per turn, each call in order, under
+ * each call the tool steps it asked for, then the app's own reported steps that began after
+ * it. Offsets and widths are percentages of the session's whole span, so bars line up.
  */
 export function buildTimeline(detail: SessionDetail): Timeline {
   const { calls, toolSteps } = detail;
+  const events = detail.events ?? [];
   if (calls.length === 0) return { rows: [], startedAt: detail.session.firstAt, durationMs: 0 };
 
-  const start = Math.min(...calls.map((c) => Date.parse(c.startedAt)));
+  const start = Math.min(
+    ...calls.map((c) => Date.parse(c.startedAt)),
+    ...events.map((e) => Date.parse(e.startedAt)),
+  );
   const ends = [
     ...calls.map((c) => Date.parse(c.endedAt)),
     ...toolSteps.map((s) => Date.parse(s.endedAt ?? s.startedAt)),
+    ...events.map((e) => Date.parse(e.endedAt)),
   ];
   const span = Math.max(1, Math.max(...ends) - start);
 
@@ -54,9 +66,31 @@ export function buildTimeline(detail: SessionDetail): Timeline {
     stepsByCall.set(step.requestedByCallId, list);
   }
 
+  const ordered = [...calls].sort((a, b) => a.sequence - b.sequence);
+  // Each event goes after the last call that started before it; earlier ones go first.
+  const eventsAfter = new Map<string, StepEvent[]>();
+  const eventsBefore: StepEvent[] = [];
+  for (const event of [...events].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) {
+    const at = Date.parse(event.startedAt);
+    const call = ordered.findLast((c) => Date.parse(c.startedAt) <= at);
+    if (!call) {
+      eventsBefore.push(event);
+      continue;
+    }
+    const list = eventsAfter.get(call.id) ?? [];
+    list.push(event);
+    eventsAfter.set(call.id, list);
+  }
+  const eventRow = (event: StepEvent): TimelineRow => ({
+    kind: "event",
+    key: event.id,
+    event,
+    ...place(Date.parse(event.startedAt), Date.parse(event.endedAt)),
+  });
+
   const rows: TimelineRow[] = [];
   let currentTurn = 0;
-  for (const call of [...calls].sort((a, b) => a.sequence - b.sequence)) {
+  for (const call of ordered) {
     if (call.turn !== currentTurn) {
       currentTurn = call.turn;
       rows.push({
@@ -65,6 +99,7 @@ export function buildTimeline(detail: SessionDetail): Timeline {
         turn: call.turn,
         text: call.lastUserText ?? "",
       });
+      if (rows.length === 1) rows.push(...eventsBefore.map(eventRow));
     }
     rows.push({
       kind: "call",
@@ -81,6 +116,7 @@ export function buildTimeline(detail: SessionDetail): Timeline {
         ...place(from, step.endedAt ? Date.parse(step.endedAt) : from),
       });
     }
+    rows.push(...(eventsAfter.get(call.id) ?? []).map(eventRow));
   }
   return { rows, startedAt: new Date(start).toISOString(), durationMs: span };
 }

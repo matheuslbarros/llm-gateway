@@ -1,5 +1,5 @@
 import type { SessionDetail } from "@llm-gateway/shared";
-import { Bot, MessageSquare, Wrench } from "lucide-react";
+import { Bot, MessageSquare, Workflow, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { formatCost, formatDuration, formatTokens, oneLine } from "@/lib/format";
@@ -86,7 +86,13 @@ function TimelineRowView({
           selected && "bg-raised shadow-[inset_2px_0_0_var(--color-call)]",
         )}
       >
-        {row.kind === "call" ? <CallLabel row={row} /> : <ToolLabel row={row} />}
+        {row.kind === "call" ? (
+          <CallLabel row={row} />
+        ) : row.kind === "tool" ? (
+          <ToolLabel row={row} />
+        ) : (
+          <EventLabel row={row} />
+        )}
         <div className="relative mr-4 h-5">
           <div className="absolute inset-y-[9px] w-full rounded bg-line/40" />
           <div
@@ -101,6 +107,7 @@ function TimelineRowView({
 }
 
 function barClass(row: Exclude<TimelineRow, { kind: "turn" }>): string {
+  if (row.kind === "event") return row.event.status === "error" ? "bg-bad/80" : "bg-turn/70";
   if (row.kind === "tool") {
     if (!row.step.resolvedByCallId) return "border border-dashed border-tool/70 bg-transparent";
     return row.step.looksLikeError ? "bg-bad/80" : "bg-tool/80";
@@ -156,7 +163,31 @@ function ToolLabel({ row }: { row: Extract<TimelineRow, { kind: "tool" }> }) {
         {oneLine(step.arguments, 80)}
       </span>
       <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted">
-        {step.resolvedByCallId ? formatDuration(step.durationMs) : "no result yet"}
+        {step.timing === "exact"
+          ? formatDuration(step.durationMs)
+          : step.resolvedByCallId
+            ? `≈ ${formatDuration(step.durationMs)}`
+            : "no result yet"}
+      </span>
+    </div>
+  );
+}
+
+function EventLabel({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
+  const { event } = row;
+  const failed = event.status === "error";
+  return (
+    <div className="flex min-w-0 items-center gap-2 py-2 pr-4 pl-9">
+      <Workflow
+        className={cn("size-3.5 shrink-0", failed ? "text-bad" : "text-turn")}
+        aria-hidden
+      />
+      <span className={cn("truncate text-[13px]", failed ? "text-bad" : "text-turn")}>
+        {event.name}
+      </span>
+      {failed ? <Badge tone="bad">error</Badge> : null}
+      <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-muted">
+        {formatDuration(event.durationMs)}
       </span>
     </div>
   );

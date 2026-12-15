@@ -20,6 +20,7 @@ export async function pruneOldSessions(store: Store, now = new Date()): Promise<
       const callIds = await store.calls.deleteBySessions(ids);
       await store.bodies.deleteByCallIds(callIds);
       await store.toolSteps.deleteBySessions(ids);
+      await store.events.deleteBySessions(ids);
       await store.sessions.deleteMany(ids);
       deleted += ids.length;
       if (ids.length < BATCH) break;

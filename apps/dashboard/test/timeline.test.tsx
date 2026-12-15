@@ -1,3 +1,4 @@
+import type { StepEvent } from "@llm-gateway/shared";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ChatMessages } from "@/components/chat-messages";
@@ -30,6 +31,28 @@ describe("buildTimeline", () => {
     ]);
     const unresolved = rows.find((row) => row.key === "step_2");
     expect(unresolved && "width" in unresolved ? unresolved.width : 0).toBeGreaterThan(0);
+  });
+
+  it("puts the app's reported steps after the call they followed", () => {
+    const session = sampleSession();
+    const plan: StepEvent = {
+      id: "evt_plan",
+      projectId: "prj_1",
+      sessionId: "ses_1",
+      kind: "step",
+      name: "plan",
+      startedAt: session.calls[1]?.endedAt ?? "",
+      endedAt: session.calls[2]?.startedAt ?? "",
+      durationMs: 500,
+      status: "ok",
+      receivedAt: session.calls[2]?.startedAt ?? "",
+    };
+    const { rows } = buildTimeline({ ...session, events: [plan] });
+    const keys = rows.map((row) => row.key);
+    expect(keys.indexOf("evt_plan")).toBe(keys.indexOf("call_b") + 1);
+    const view = render(<Timeline detail={{ ...session, events: [plan] }} basePath="/s" />);
+    expect(view.getByText("plan")).toBeTruthy();
+    view.unmount();
   });
 
   it("tells errors and cut-off answers apart", () => {
