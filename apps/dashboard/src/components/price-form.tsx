@@ -11,7 +11,7 @@ export function PriceForm() {
   const [state, action, pending] = useActionState(savePriceAction, undefined);
   return (
     <form action={action} className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         <label className="col-span-2 space-y-1 text-xs text-muted md:col-span-1">
           Model name or prefix
           <input name="model" placeholder="gpt-5.4-nano" className={inputClass} required />
@@ -32,6 +32,15 @@ export function PriceForm() {
         <label className="space-y-1 text-xs text-muted">
           Output, $ per 1M
           <input name="output" inputMode="decimal" className={inputClass} required />
+        </label>
+        <label className="space-y-1 text-xs text-muted">
+          Context window, tokens
+          <input
+            name="contextWindow"
+            inputMode="numeric"
+            placeholder="optional"
+            className={inputClass}
+          />
         </label>
         <label className="space-y-1 text-xs text-muted">
           From date

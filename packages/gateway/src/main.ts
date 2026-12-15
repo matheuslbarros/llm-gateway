@@ -2,6 +2,7 @@ import { createApp } from "./app.ts";
 import { loadConfig, providersFrom, reliabilityFrom } from "./config.ts";
 import { createRecorder } from "./services/recorder.ts";
 import { createBreakers } from "./services/reliability.ts";
+import { startRetention } from "./services/retention.ts";
 import { loadRoutes } from "./services/routing.ts";
 import { openStore } from "./store.ts";
 
@@ -33,8 +34,10 @@ async function main(): Promise<void> {
     );
     if (config.STORE === "memory") console.log("Memory store: everything is lost on restart.");
   });
+  const stopRetention = startRetention(store);
 
   async function shutdown(): Promise<void> {
+    stopRetention();
     server.close();
     await recorder.idle();
     await store.close();

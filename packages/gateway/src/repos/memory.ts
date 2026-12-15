@@ -37,6 +37,10 @@ export function createMemoryStore(): Store {
       async list() {
         return byTimeDesc([...projects.values()], (p) => p.createdAt);
       },
+      async updateSettings(id, settings) {
+        const project = projects.get(id);
+        if (project) projects.set(id, { ...project, settings });
+      },
     },
     calls: {
       async insert(call) {
@@ -72,6 +76,18 @@ export function createMemoryStore(): Store {
           .filter((c) => c.startedAt >= since && (!projectId || c.projectId === projectId))
           .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
       },
+      async listBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        return [...calls.values()]
+          .filter((c) => wanted.has(c.sessionId))
+          .sort((a, b) => a.sequence - b.sequence);
+      },
+      async deleteBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        const ids = [...calls.values()].filter((c) => wanted.has(c.sessionId)).map((c) => c.id);
+        for (const id of ids) calls.delete(id);
+        return ids;
+      },
     },
     bodies: {
       async insert(body) {
@@ -79,6 +95,9 @@ export function createMemoryStore(): Store {
       },
       async findByCallId(callId) {
         return bodies.get(callId);
+      },
+      async deleteByCallIds(callIds) {
+        for (const id of callIds) bodies.delete(id);
       },
     },
     sessions: {
@@ -141,6 +160,22 @@ export function createMemoryStore(): Store {
           unpricedCallCount: Math.max(0, session.unpricedCallCount - pricedCalls),
         });
       },
+      async listActiveSince(projectId, since, limit) {
+        const matching = [...sessions.values()].filter(
+          (s) => s.projectId === projectId && s.lastAt >= since,
+        );
+        return byTimeDesc(matching, (s) => s.lastAt).slice(0, limit);
+      },
+      async listEndedBefore(projectId, before, limit) {
+        return [...sessions.values()]
+          .filter((s) => s.projectId === projectId && s.lastAt < before)
+          .sort((a, b) => a.lastAt.localeCompare(b.lastAt))
+          .slice(0, limit)
+          .map((s) => s.id);
+      },
+      async deleteMany(ids) {
+        for (const id of ids) sessions.delete(id);
+      },
     },
     toolSteps: {
       async insertMany(steps) {
@@ -162,6 +197,18 @@ export function createMemoryStore(): Store {
         return [...toolSteps.values()]
           .filter((s) => s.sessionId === sessionId)
           .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      },
+      async listBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        return [...toolSteps.values()]
+          .filter((s) => wanted.has(s.sessionId))
+          .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+      },
+      async deleteBySessions(sessionIds) {
+        const wanted = new Set(sessionIds);
+        for (const step of [...toolSteps.values()]) {
+          if (wanted.has(step.sessionId)) toolSteps.delete(step.id);
+        }
       },
     },
     prices: {

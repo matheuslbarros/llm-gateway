@@ -20,7 +20,8 @@ export default async function PricesPage() {
         <p className="mt-1 max-w-2xl text-sm text-muted">
           Costs come from this table, in US dollars per million tokens. The gateway ships with no
           prices, so copy them from your provider's pricing page. A name also covers the dated
-          versions that start with it, and a new price fills in earlier calls that had none.
+          versions that start with it, and a new price fills in earlier calls that had none. The
+          context window is optional: with it, prompts close to filling it show as issues.
         </p>
       </div>
       <Card>
@@ -47,6 +48,7 @@ export default async function PricesPage() {
                 <Th className="text-right">Cached input</Th>
                 <Th className="text-right">Cache write</Th>
                 <Th className="text-right">Output</Th>
+                <Th className="text-right">Context window</Th>
                 <Th className="text-right">From</Th>
               </tr>
             </THead>
@@ -58,6 +60,9 @@ export default async function PricesPage() {
                   <Td className="text-right font-mono">{dollars(price.cachedInputPerMillion)}</Td>
                   <Td className="text-right font-mono">{dollars(price.cacheWritePerMillion)}</Td>
                   <Td className="text-right font-mono">{dollars(price.outputPerMillion)}</Td>
+                  <Td className="text-right font-mono text-muted">
+                    {price.contextWindow ? price.contextWindow.toLocaleString("en-US") : "–"}
+                  </Td>
                   <Td className="text-right font-mono text-muted">{price.effectiveFrom}</Td>
                 </Tr>
               ))}

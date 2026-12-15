@@ -1,7 +1,10 @@
 import type {
   CallDetail,
+  Issue,
+  IssuesReport,
   Page,
   ProjectOverview,
+  ProjectSettings,
   ProvidersReport,
   SessionDetail,
   SessionSummary,
@@ -10,7 +13,13 @@ import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { HttpError } from "../errors.ts";
 import type { ProviderConfig } from "../providers/index.ts";
-import type { SessionRecord, Store } from "../repos/types.ts";
+import type { ProjectRecord, SessionRecord, Store } from "../repos/types.ts";
+import {
+  costlySessions,
+  countByKind,
+  DEFAULT_SETTINGS,
+  detectSessionIssues,
+} from "../services/issues.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject, toProjectSummary } from "../services/projects.ts";
 import type { Breakers } from "../services/reliability.ts";
@@ -35,6 +44,23 @@ const overviewSchema = z.object({
 
 const providersSchema = z.object({ days: daysSchema, projectId: z.string().optional() });
 
+const issuesSchema = z.object({ days: daysSchema });
+
+const settingsSchema = z.object({
+  thresholds: z.object({
+    toolLoopRepeats: z.number().int().min(2).max(100),
+    toolErrorStreak: z.number().int().min(2).max(100),
+    runawayTurnCalls: z.number().int().min(2).max(1000),
+    retryStormTries: z.number().int().min(1).max(1000),
+    contextShare: z.number().gt(0).max(1),
+    costlySessionFactor: z.number().gt(1).max(100),
+  }),
+  retentionDays: z.number().int().min(1).max(3650),
+});
+
+/** Sessions the Issues screen checks at most, newest first. */
+const ISSUE_SESSION_LIMIT = 500;
+
 export interface ApiDeps {
   readonly store: Store;
   readonly providers: readonly ProviderConfig[];
@@ -48,10 +74,18 @@ const priceSchema = z.object({
   cacheWritePerMillion: z.number().min(0).optional(),
   outputPerMillion: z.number().min(0),
   effectiveFrom: z.iso.date().optional(),
+  contextWindow: z.number().int().min(1).optional(),
 });
 
 function toSessionSummary({ key: _key, ...session }: SessionRecord): SessionSummary {
   return session;
+}
+
+function settingsOf(project: ProjectRecord): ProjectSettings {
+  return {
+    thresholds: { ...DEFAULT_SETTINGS.thresholds, ...project.settings?.thresholds },
+    retentionDays: project.settings?.retentionDays ?? DEFAULT_SETTINGS.retentionDays,
+  };
 }
 
 function param(req: Request, name: string): string {
@@ -106,6 +140,61 @@ export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
     },
   );
 
+  async function findProject(req: Request): Promise<ProjectRecord> {
+    const project = await store.projects.findById(param(req, "projectId"));
+    if (!project) throw new HttpError(404, "No such project.");
+    return project;
+  }
+
+  router.get("/projects/:projectId/issues", async function getIssues(req: Request, res: Response) {
+    const project = await findProject(req);
+    const { days } = issuesSchema.parse(req.query);
+    const { thresholds } = settingsOf(project);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const sessions = await store.sessions.listActiveSince(project.id, since, ISSUE_SESSION_LIMIT);
+    const ids = sessions.map((s) => s.id);
+    const [calls, steps, prices] = await Promise.all([
+      store.calls.listBySessions(ids),
+      store.toolSteps.listBySessions(ids),
+      store.prices.list(),
+    ]);
+    const issues: Issue[] = [
+      ...sessions.flatMap((session) =>
+        detectSessionIssues(
+          {
+            session,
+            calls: calls.filter((c) => c.sessionId === session.id),
+            toolSteps: steps.filter((s) => s.sessionId === session.id),
+          },
+          thresholds,
+          prices,
+        ),
+      ),
+      ...costlySessions(sessions.map(toSessionSummary), thresholds),
+    ]
+      .filter((issue) => issue.at >= since)
+      .sort((a, b) => b.at.localeCompare(a.at));
+    const report: IssuesReport = { days, counts: countByKind(issues), issues };
+    res.json(report);
+  });
+
+  router.get(
+    "/projects/:projectId/settings",
+    async function getSettings(req: Request, res: Response) {
+      res.json(settingsOf(await findProject(req)));
+    },
+  );
+
+  router.put(
+    "/projects/:projectId/settings",
+    async function putSettings(req: Request, res: Response) {
+      const project = await findProject(req);
+      const settings: ProjectSettings = settingsSchema.parse(req.body);
+      await store.projects.updateSettings(project.id, settings);
+      res.json(settings);
+    },
+  );
+
   router.get("/providers", async function getProviders(req: Request, res: Response) {
     const { days, projectId } = providersSchema.parse(req.query);
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -121,11 +210,20 @@ export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
     const sessionId = param(req, "sessionId");
     const session = await store.sessions.findById(sessionId);
     if (!session) throw new HttpError(404, "No such session.");
-    const [calls, toolSteps] = await Promise.all([
+    const [calls, toolSteps, project, prices] = await Promise.all([
       store.calls.listBySession(sessionId),
       store.toolSteps.listBySession(sessionId),
+      store.projects.findById(session.projectId),
+      store.prices.list(),
     ]);
-    const detail: SessionDetail = { session: toSessionSummary(session), calls, toolSteps };
+    const thresholds = project ? settingsOf(project).thresholds : DEFAULT_SETTINGS.thresholds;
+    const issues = detectSessionIssues({ session, calls, toolSteps }, thresholds, prices);
+    const detail: SessionDetail = {
+      session: toSessionSummary(session),
+      calls,
+      toolSteps,
+      issues,
+    };
     res.json(detail);
   });
 
@@ -151,6 +249,7 @@ export function apiRouter({ store, providers, breakers }: ApiDeps): Router {
       cacheWritePerMillion: input.cacheWritePerMillion ?? input.inputPerMillion,
       outputPerMillion: input.outputPerMillion,
       effectiveFrom: input.effectiveFrom ?? "2000-01-01",
+      ...(input.contextWindow ? { contextWindow: input.contextWindow } : {}),
     };
     const { pricedCalls } = await savePrice(store, price);
     res.json({ price, pricedCalls });

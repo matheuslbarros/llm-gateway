@@ -2,6 +2,7 @@ import type {
   CallBody,
   CallSummary,
   ModelPrice,
+  ProjectSettings,
   ProjectSummary,
   SessionSummary,
   ToolStep,
@@ -10,6 +11,8 @@ import type {
 export interface ProjectRecord extends ProjectSummary {
   /** sha256 of the project key; the key itself is shown once and never stored. */
   readonly keyHash: string;
+  /** Missing until someone changes them: the defaults apply. */
+  readonly settings?: ProjectSettings;
 }
 
 /** A call as stored. Dates are ISO strings, which sort correctly as text. */
@@ -50,6 +53,7 @@ export interface ProjectRepo {
   findById(id: string): Promise<ProjectRecord | undefined>;
   findByKeyHash(keyHash: string): Promise<ProjectRecord | undefined>;
   list(): Promise<ProjectRecord[]>;
+  updateSettings(id: string, settings: ProjectSettings): Promise<void>;
 }
 
 export interface CallRepo {
@@ -66,11 +70,16 @@ export interface CallRepo {
    * don't need. With no project, every project's calls.
    */
   listSince(since: string, projectId?: string): Promise<CallRecord[]>;
+  /** Calls of these sessions by sequence, without message texts, for the issue checks. */
+  listBySessions(sessionIds: readonly string[]): Promise<CallRecord[]>;
+  /** Deletes the sessions' calls and returns their ids, so their bodies can go too. */
+  deleteBySessions(sessionIds: readonly string[]): Promise<string[]>;
 }
 
 export interface BodyRepo {
   insert(body: CallBody): Promise<void>;
   findByCallId(callId: string): Promise<CallBody | undefined>;
+  deleteByCallIds(callIds: readonly string[]): Promise<void>;
 }
 
 export interface SessionRepo {
@@ -79,6 +88,11 @@ export interface SessionRepo {
   /** Creates the session on its first call, then adds each call's numbers to the totals. */
   applyCall(update: SessionCallUpdate): Promise<void>;
   addCost(id: string, costUsd: number, pricedCalls: number): Promise<void>;
+  /** Sessions with a call at or after `since`, newest first, at most `limit`. */
+  listActiveSince(projectId: string, since: string, limit: number): Promise<SessionRecord[]>;
+  /** Ids of sessions whose last call is before `before`, oldest first. */
+  listEndedBefore(projectId: string, before: string, limit: number): Promise<string[]>;
+  deleteMany(ids: readonly string[]): Promise<void>;
 }
 
 export interface ToolStepRepo {
@@ -93,6 +107,9 @@ export interface ToolStepRepo {
     >,
   ): Promise<void>;
   listBySession(sessionId: string): Promise<ToolStep[]>;
+  /** Steps of these sessions by start time. */
+  listBySessions(sessionIds: readonly string[]): Promise<ToolStep[]>;
+  deleteBySessions(sessionIds: readonly string[]): Promise<void>;
 }
 
 export interface PriceRepo {

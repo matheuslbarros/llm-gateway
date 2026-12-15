@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CallView } from "@/components/call-view";
 import { ErrorState } from "@/components/error-state";
+import { IssueList } from "@/components/issue-list";
 import { Stat } from "@/components/stat";
 import { Timeline } from "@/components/timeline";
 import { ToolStepView } from "@/components/tool-step-view";
@@ -86,6 +87,18 @@ export default async function SessionPage({
       </div>
 
       <ToolSummary steps={detail.toolSteps} />
+
+      {detail.issues.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {detail.issues.length === 1 ? "1 issue" : `${detail.issues.length} issues`} in this
+              session
+            </CardTitle>
+          </CardHeader>
+          <IssueList issues={detail.issues} showSession={false} />
+        </Card>
+      ) : null}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Card className="overflow-hidden">

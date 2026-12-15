@@ -99,5 +99,6 @@ export function sampleSession(): SessionDetail {
         looksLikeError: true,
       }),
     ],
+    issues: [],
   };
 }

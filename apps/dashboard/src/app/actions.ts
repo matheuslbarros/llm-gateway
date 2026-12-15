@@ -1,5 +1,6 @@
 "use server";
 
+import type { ProjectSettings } from "@llm-gateway/shared";
 import { revalidatePath } from "next/cache";
 import { api, GatewayError } from "@/lib/api";
 
@@ -42,6 +43,10 @@ export async function savePriceAction(
   const cached = readPrice(form, "cached");
   const output = readPrice(form, "output");
   const effectiveFrom = String(form.get("effectiveFrom") ?? "").trim();
+  const contextWindow = readPrice(form, "contextWindow");
+  if (contextWindow !== undefined && !(Number.isInteger(contextWindow) && contextWindow > 0)) {
+    return { ok: false, message: "The context window must be a whole number of tokens." };
+  }
   if (!model || input === undefined || output === undefined) {
     return { ok: false, message: "Model, input price and output price are needed." };
   }
@@ -56,8 +61,41 @@ export async function savePriceAction(
       cacheWritePerMillion: input,
       outputPerMillion: output,
       ...(effectiveFrom ? { effectiveFrom } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
     }),
   );
   if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+const THRESHOLD_FIELDS = [
+  "toolLoopRepeats",
+  "toolErrorStreak",
+  "runawayTurnCalls",
+  "retryStormTries",
+  "costlySessionFactor",
+] as const;
+
+export async function saveSettingsAction(
+  projectId: string,
+  _previous: ActionResult<ProjectSettings> | undefined,
+  form: FormData,
+): Promise<ActionResult<ProjectSettings>> {
+  const read = (field: string) => Number(String(form.get(field) ?? "").trim() || Number.NaN);
+  const values = Object.fromEntries(THRESHOLD_FIELDS.map((field) => [field, read(field)]));
+  const contextPercent = read("contextPercent");
+  const retentionDays = read("retentionDays");
+  if ([...Object.values(values), contextPercent, retentionDays].some(Number.isNaN)) {
+    return { ok: false, message: "Every field needs a number." };
+  }
+  const settings: ProjectSettings = {
+    thresholds: {
+      ...(values as Record<(typeof THRESHOLD_FIELDS)[number], number>),
+      contextShare: contextPercent / 100,
+    },
+    retentionDays,
+  };
+  const result = await run(() => api.saveSettings(projectId, settings));
+  if (result.ok) revalidatePath(`/projects/${projectId}`, "layout");
   return result;
 }

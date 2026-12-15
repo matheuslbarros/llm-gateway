@@ -179,6 +179,8 @@ export interface SessionDetail {
   readonly session: SessionSummary;
   readonly calls: readonly CallSummary[];
   readonly toolSteps: readonly ToolStep[];
+  /** Patterns found in this session. Costly-session checks need the whole project, so they are left out. */
+  readonly issues: readonly Issue[];
 }
 
 /** Prices in US dollars per million tokens. */
@@ -190,6 +192,8 @@ export interface ModelPrice {
   readonly outputPerMillion: number;
   /** ISO date the price starts to apply, so old calls keep the price of their day. */
   readonly effectiveFrom: string;
+  /** The model's context window in tokens, for the context-near-limit check. */
+  readonly contextWindow?: number;
 }
 
 export interface Page<T> {
@@ -285,4 +289,65 @@ export interface ProviderHealth extends TryStats {
 export interface ProvidersReport {
   readonly days: number;
   readonly providers: readonly ProviderHealth[];
+}
+
+/** A pattern the gateway noticed in a session that is worth a look. */
+export type IssueKind =
+  | "tool_loop"
+  | "tool_error_streak"
+  | "runaway_turn"
+  | "retry_storm"
+  | "cut_off"
+  | "context_near_limit"
+  | "cache_drop"
+  | "costly_session";
+
+/** How much the issue costs: `serious` wastes money or breaks the run, `warning` may. */
+export type IssueSeverity = "warning" | "serious";
+
+export interface Issue {
+  /** Stable for the same finding, so a list can key on it. */
+  readonly id: string;
+  readonly kind: IssueKind;
+  readonly severity: IssueSeverity;
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly sessionTitle: string;
+  /** The turn it happened in, when it belongs to one. */
+  readonly turn?: number;
+  /** The call to open first. */
+  readonly callId?: string;
+  readonly at: string;
+  /** One plain sentence with the numbers, such as "read_file ran 4 times with the same arguments". */
+  readonly message: string;
+}
+
+/** When each pattern counts as an issue. Every project can change them. */
+export interface IssueThresholds {
+  /** Same tool with the same arguments this many times in one turn. */
+  readonly toolLoopRepeats: number;
+  /** This many tool results in a row that look like errors. */
+  readonly toolErrorStreak: number;
+  /** More model calls than this in one turn. */
+  readonly runawayTurnCalls: number;
+  /** This many failed tries (429, 5xx, timeouts) in one session. */
+  readonly retryStormTries: number;
+  /** Input above this share of the model's context window, from 0 to 1. */
+  readonly contextShare: number;
+  /** A session costing more than this many times the project's median session. */
+  readonly costlySessionFactor: number;
+}
+
+export interface ProjectSettings {
+  readonly thresholds: IssueThresholds;
+  /** Sessions whose last call is older than this are deleted, with their calls and bodies. */
+  readonly retentionDays: number;
+}
+
+export interface IssuesReport {
+  readonly days: number;
+  /** How many of each kind, including kinds with none, in a fixed order. */
+  readonly counts: readonly { readonly kind: IssueKind; readonly count: number }[];
+  /** Newest first. */
+  readonly issues: readonly Issue[];
 }

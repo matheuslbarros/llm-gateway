@@ -1,17 +1,15 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
+export type ProjectTab = "sessions" | "overview" | "issues" | "settings";
+
 /** The project's screens, as tabs under its name. */
-export function ProjectTabs({
-  projectId,
-  current,
-}: {
-  projectId: string;
-  current: "sessions" | "overview";
-}) {
+export function ProjectTabs({ projectId, current }: { projectId: string; current: ProjectTab }) {
   const tabs = [
     { key: "sessions", label: "Sessions", href: `/projects/${projectId}` },
     { key: "overview", label: "Overview", href: `/projects/${projectId}/overview` },
+    { key: "issues", label: "Issues", href: `/projects/${projectId}/issues` },
+    { key: "settings", label: "Settings", href: `/projects/${projectId}/settings` },
   ] as const;
   return (
     <nav aria-label="Project" className="flex gap-1 border-b border-line">

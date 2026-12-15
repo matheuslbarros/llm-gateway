@@ -26,6 +26,7 @@ export const projectSchema = new Schema(
     createdAt: { type: String, required: true },
     keyPrefix: { type: String, required: true },
     keyHash: { type: String, required: true, unique: true },
+    settings: Schema.Types.Mixed,
   },
   options,
 );
@@ -134,6 +135,7 @@ export const priceSchema = new Schema(
     cacheWritePerMillion: { type: Number, required: true, min: 0 },
     outputPerMillion: { type: Number, required: true, min: 0 },
     effectiveFrom: { type: String, required: true },
+    contextWindow: { type: Number, min: 1 },
   },
   options,
 );

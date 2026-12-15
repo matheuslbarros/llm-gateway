@@ -1,9 +1,11 @@
 import "server-only";
 import type {
   CallDetail,
+  IssuesReport,
   ModelPrice,
   Page,
   ProjectOverview,
+  ProjectSettings,
   ProjectSummary,
   ProvidersReport,
   SessionDetail,
@@ -71,6 +73,15 @@ export const api = {
         tz: timeZone,
       })}`,
     ),
+  getIssues: (projectId: string, days: number) =>
+    call<IssuesReport>(`/projects/${encodeURIComponent(projectId)}/issues?days=${days}`),
+  getSettings: (projectId: string) =>
+    call<ProjectSettings>(`/projects/${encodeURIComponent(projectId)}/settings`),
+  saveSettings: (projectId: string, settings: ProjectSettings) =>
+    call<ProjectSettings>(`/projects/${encodeURIComponent(projectId)}/settings`, {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
   getProviders: (days: number) => call<ProvidersReport>(`/providers?days=${days}`),
   listPrices: () => call<ModelPrice[]>("/prices"),
   savePrice: (price: Omit<ModelPrice, "effectiveFrom"> & { effectiveFrom?: string }) =>
