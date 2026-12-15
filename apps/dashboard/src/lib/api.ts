@@ -1,6 +1,7 @@
 import "server-only";
 import type {
   CallDetail,
+  EditableSettings,
   IssuesReport,
   ModelPrice,
   Page,
@@ -8,6 +9,7 @@ import type {
   ProjectSettings,
   ProjectSummary,
   ProvidersReport,
+  SavedFilter,
   SessionDetail,
   SessionSummary,
 } from "@llm-gateway/shared";
@@ -55,8 +57,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-function sessionsPath(projectId: string, before?: string): string {
-  const query = new URLSearchParams({ limit: "50" });
+function sessionsPath(projectId: string, filters: string, before?: string): string {
+  const query = new URLSearchParams(filters);
+  query.set("limit", "50");
   if (before) query.set("before", before);
   return `/projects/${encodeURIComponent(projectId)}/sessions?${query}`;
 }
@@ -68,8 +71,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }),
-  listSessions: (projectId: string, before?: string) =>
-    call<Page<SessionSummary>>(sessionsPath(projectId, before)),
+  /** `filters` is the session list's own query string, from `filterQuery`. */
+  listSessions: (projectId: string, filters: string, before?: string) =>
+    call<Page<SessionSummary>>(sessionsPath(projectId, filters, before)),
+  saveFilter: (projectId: string, name: string, query: string) =>
+    call<SavedFilter>(`/projects/${encodeURIComponent(projectId)}/filters`, {
+      method: "POST",
+      body: JSON.stringify({ name, query }),
+    }),
+  deleteFilter: (projectId: string, filterId: string) =>
+    call<undefined>(
+      `/projects/${encodeURIComponent(projectId)}/filters/${encodeURIComponent(filterId)}`,
+      { method: "DELETE" },
+    ),
   getSession: (sessionId: string) =>
     call<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`),
   getCall: (callId: string) => call<CallDetail>(`/calls/${encodeURIComponent(callId)}`),
@@ -84,7 +98,7 @@ export const api = {
     call<IssuesReport>(`/projects/${encodeURIComponent(projectId)}/issues?days=${days}`),
   getSettings: (projectId: string) =>
     call<ProjectSettings>(`/projects/${encodeURIComponent(projectId)}/settings`),
-  saveSettings: (projectId: string, settings: ProjectSettings) =>
+  saveSettings: (projectId: string, settings: EditableSettings) =>
     call<ProjectSettings>(`/projects/${encodeURIComponent(projectId)}/settings`, {
       method: "PUT",
       body: JSON.stringify(settings),

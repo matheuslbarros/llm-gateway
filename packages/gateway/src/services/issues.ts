@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
     costlySessionFactor: 3,
   },
   retentionDays: 30,
+  savedFilters: [],
 };
 
 const SEVERITY: Record<IssueKind, IssueSeverity> = {

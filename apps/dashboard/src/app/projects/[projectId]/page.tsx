@@ -2,6 +2,7 @@ import Link from "next/link";
 import { EmptyState, ErrorState } from "@/components/error-state";
 import { LiveUpdates } from "@/components/live-updates";
 import { ProjectTabs } from "@/components/page-nav";
+import { SessionFilterBar } from "@/components/session-filters";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -9,6 +10,7 @@ import { Table, TBody, Td, THead, Th, Tr } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { formatAgo, formatCost, formatTokens, oneLine } from "@/lib/format";
 import { load } from "@/lib/load";
+import { describeFilters, filterQuery, readFilters } from "@/lib/session-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +21,17 @@ export default async function SessionsPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ before?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { projectId } = await params;
-  const { before } = await searchParams;
-  const [projects, sessions] = await Promise.all([
+  const search = await searchParams;
+  const before = typeof search.before === "string" ? search.before : undefined;
+  const filters = readFilters(search);
+  const query = filterQuery(filters);
+  const [projects, sessions, settings] = await Promise.all([
     load(api.listProjects),
-    load(() => api.listSessions(projectId, before)),
+    load(() => api.listSessions(projectId, query, before)),
+    load(() => api.getSettings(projectId)),
   ]);
   const project = projects.ok ? projects.data.find((p) => p.id === projectId) : undefined;
 
@@ -46,8 +52,17 @@ export default async function SessionsPage({
         </div>
         <ProjectTabs projectId={projectId} current="sessions" />
       </div>
+      <SessionFilterBar
+        projectId={projectId}
+        filters={filters}
+        saved={settings.ok ? settings.data.savedFilters : []}
+      />
       {!sessions.ok ? (
         <ErrorState title="Can't load sessions" message={sessions.message} />
+      ) : sessions.data.items.length === 0 && query ? (
+        <EmptyState title="No sessions match">
+          Nothing matches {describeFilters(filters)}. Try fewer filters, or clear them.
+        </EmptyState>
       ) : sessions.data.items.length === 0 ? (
         <EmptyState title="No sessions yet">
           Send a call through the gateway with this project's key and it shows up here.
@@ -118,7 +133,7 @@ export default async function SessionsPage({
       )}
       {sessions.ok && sessions.data.nextCursor ? (
         <Link
-          href={`/projects/${projectId}?before=${encodeURIComponent(sessions.data.nextCursor)}`}
+          href={`/projects/${projectId}?${query ? `${query}&` : ""}before=${encodeURIComponent(sessions.data.nextCursor)}`}
           className={buttonVariants({ variant: "outline", size: "sm" })}
         >
           Older sessions

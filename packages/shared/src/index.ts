@@ -368,10 +368,22 @@ export interface IssueThresholds {
   readonly costlySessionFactor: number;
 }
 
+/** The settings the Settings screen edits; saved filters have their own routes. */
+export type EditableSettings = Pick<ProjectSettings, "thresholds" | "retentionDays">;
+
+/** A named set of session-list filters, kept with the project's settings. */
+export interface SavedFilter {
+  readonly id: string;
+  readonly name: string;
+  /** The session list's query string, like `q=timeout&errors=1`. */
+  readonly query: string;
+}
+
 export interface ProjectSettings {
   readonly thresholds: IssueThresholds;
   /** Sessions whose last call is older than this are deleted, with their calls and bodies. */
   readonly retentionDays: number;
+  readonly savedFilters: readonly SavedFilter[];
 }
 
 export interface IssuesReport {

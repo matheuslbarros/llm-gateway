@@ -3,9 +3,30 @@ import type {
   CallRecord,
   ProjectRecord,
   SessionCallUpdate,
+  SessionQuery,
   SessionRecord,
   Store,
 } from "./types.ts";
+
+function matchesQuery(session: SessionRecord, query: SessionQuery): boolean {
+  if (query.text) {
+    const needle = query.text.toLowerCase();
+    const found =
+      session.title.toLowerCase().includes(needle) ||
+      session.key.toLowerCase().includes(needle) ||
+      (query.textMatchIds ?? []).includes(session.id);
+    if (!found) return false;
+  }
+  if (
+    query.model &&
+    !session.models.some((m) => m.toLowerCase().includes(query.model?.toLowerCase() ?? ""))
+  ) {
+    return false;
+  }
+  if (query.hasErrors && session.errorCount === 0) return false;
+  if (query.minCostUsd !== undefined && session.costUsd < query.minCostUsd) return false;
+  return true;
+}
 
 /**
  * A store that keeps everything in memory and loses it on restart. Tests use it, and
@@ -44,6 +65,19 @@ export function createMemoryStore(): Store {
       },
     },
     calls: {
+      async findSessionIdsByText(projectId, text, limit) {
+        const needle = text.toLowerCase();
+        const ids: string[] = [];
+        for (const call of byTimeDesc(
+          [...calls.values()].filter((c) => c.projectId === projectId),
+          (c) => c.startedAt,
+        )) {
+          const haystack = `${call.lastUserText ?? ""}\n${call.outputText ?? ""}`.toLowerCase();
+          if (haystack.includes(needle) && !ids.includes(call.sessionId)) ids.push(call.sessionId);
+          if (ids.length >= limit) break;
+        }
+        return ids;
+      },
       async insert(call) {
         calls.set(call.id, call);
       },
@@ -105,9 +139,12 @@ export function createMemoryStore(): Store {
       async findById(id) {
         return sessions.get(id);
       },
-      async listByProject(projectId, { limit, before }) {
+      async listByProject(projectId, { limit, before, query }) {
         const matching = [...sessions.values()].filter(
-          (s) => s.projectId === projectId && (before === undefined || s.lastAt < before),
+          (s) =>
+            s.projectId === projectId &&
+            (before === undefined || s.lastAt < before) &&
+            (query === undefined || matchesQuery(s, query)),
         );
         return byTimeDesc(matching, (s) => s.lastAt).slice(0, limit);
       },

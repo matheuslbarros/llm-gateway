@@ -7,6 +7,7 @@ import type {
   ProjectOverview,
   ProjectSettings,
   ProvidersReport,
+  SavedFilter,
   SessionDetail,
   SessionSummary,
 } from "@llm-gateway/shared";
@@ -14,7 +15,7 @@ import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { HttpError } from "../errors.ts";
 import type { ProviderConfig } from "../providers/index.ts";
-import type { ProjectRecord, SessionRecord, Store } from "../repos/types.ts";
+import type { ProjectRecord, SessionQuery, SessionRecord, Store } from "../repos/types.ts";
 import { mergeToolEvents } from "../services/events.ts";
 import {
   costlySessions,
@@ -22,6 +23,7 @@ import {
   DEFAULT_SETTINGS,
   detectSessionIssues,
 } from "../services/issues.ts";
+import { newId } from "../services/keys.ts";
 import type { LiveFeed } from "../services/live.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject, toProjectSummary } from "../services/projects.ts";
@@ -33,7 +35,21 @@ const createProjectSchema = z.object({ name: z.string().trim().min(1).max(80) })
 const listSessionsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   before: z.string().optional(),
+  q: z.string().trim().max(200).optional(),
+  model: z.string().trim().max(200).optional(),
+  errors: z.enum(["1", "true"]).optional(),
+  minCost: z.coerce.number().min(0).optional(),
 });
+
+/** Sessions whose messages match a search, at most; titles and keys match beyond this. */
+const TEXT_MATCH_LIMIT = 500;
+
+const savedFilterSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  query: z.string().trim().max(500),
+});
+
+const MAX_SAVED_FILTERS = 20;
 
 const daysSchema = z.coerce.number().int().min(1).max(90).default(7);
 
@@ -98,6 +114,7 @@ function settingsOf(project: ProjectRecord): ProjectSettings {
   return {
     thresholds: { ...DEFAULT_SETTINGS.thresholds, ...project.settings?.thresholds },
     retentionDays: project.settings?.retentionDays ?? DEFAULT_SETTINGS.retentionDays,
+    savedFilters: project.settings?.savedFilters ?? [],
   };
 }
 
@@ -126,10 +143,20 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     async function listSessions(req: Request, res: Response) {
       const projectId = param(req, "projectId");
       if (!(await store.projects.findById(projectId))) throw new HttpError(404, "No such project.");
-      const { limit, before } = listSessionsSchema.parse(req.query);
+      const { limit, before, q, model, errors, minCost } = listSessionsSchema.parse(req.query);
+      const query: SessionQuery = {
+        ...(q ? { text: q } : {}),
+        ...(q
+          ? { textMatchIds: await store.calls.findSessionIdsByText(projectId, q, TEXT_MATCH_LIMIT) }
+          : {}),
+        ...(model ? { model } : {}),
+        ...(errors ? { hasErrors: true } : {}),
+        ...(minCost !== undefined ? { minCostUsd: minCost } : {}),
+      };
       const sessions = await store.sessions.listByProject(projectId, {
         limit,
         ...(before ? { before } : {}),
+        query,
       });
       const last = sessions.at(-1);
       const page: Page<SessionSummary> = {
@@ -204,9 +231,45 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     "/projects/:projectId/settings",
     async function putSettings(req: Request, res: Response) {
       const project = await findProject(req);
-      const settings: ProjectSettings = settingsSchema.parse(req.body);
+      const settings: ProjectSettings = {
+        ...settingsOf(project),
+        ...settingsSchema.parse(req.body),
+      };
       await store.projects.updateSettings(project.id, settings);
       res.json(settings);
+    },
+  );
+
+  router.post(
+    "/projects/:projectId/filters",
+    async function saveFilter(req: Request, res: Response) {
+      const project = await findProject(req);
+      const input = savedFilterSchema.parse(req.body);
+      const current = settingsOf(project);
+      const others = current.savedFilters.filter((f) => f.name !== input.name);
+      if (others.length >= MAX_SAVED_FILTERS) {
+        throw new HttpError(400, `Keep at most ${MAX_SAVED_FILTERS} saved filters.`);
+      }
+      const filter: SavedFilter = { id: newId("flt"), ...input };
+      await store.projects.updateSettings(project.id, {
+        ...current,
+        savedFilters: [...others, filter],
+      });
+      res.status(201).json(filter);
+    },
+  );
+
+  router.delete(
+    "/projects/:projectId/filters/:filterId",
+    async function deleteFilter(req: Request, res: Response) {
+      const project = await findProject(req);
+      const current = settingsOf(project);
+      const filterId = param(req, "filterId");
+      await store.projects.updateSettings(project.id, {
+        ...current,
+        savedFilters: current.savedFilters.filter((f) => f.id !== filterId),
+      });
+      res.status(204).end();
     },
   );
 

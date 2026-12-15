@@ -49,6 +49,17 @@ export interface ListOptions {
   readonly before?: string;
 }
 
+/** Filters for the session list. Every one given must match. */
+export interface SessionQuery {
+  /** Matches the title or the session key, ignoring case, or a session listed in `textMatchIds`. */
+  readonly text?: string;
+  /** Sessions whose calls' messages matched the text. */
+  readonly textMatchIds?: readonly string[];
+  readonly model?: string;
+  readonly hasErrors?: boolean;
+  readonly minCostUsd?: number;
+}
+
 export interface ProjectRepo {
   create(project: ProjectRecord): Promise<void>;
   findById(id: string): Promise<ProjectRecord | undefined>;
@@ -71,6 +82,11 @@ export interface CallRepo {
    * don't need. With no project, every project's calls.
    */
   listSince(since: string, projectId?: string): Promise<CallRecord[]>;
+  /**
+   * Ids of the project's sessions with a call whose last user message or answer contains the
+   * text, ignoring case. At most `limit`, newest first.
+   */
+  findSessionIdsByText(projectId: string, text: string, limit: number): Promise<string[]>;
   /** Calls of these sessions by sequence, without message texts, for the issue checks. */
   listBySessions(sessionIds: readonly string[]): Promise<CallRecord[]>;
   /** Deletes the sessions' calls and returns their ids, so their bodies can go too. */
@@ -85,7 +101,10 @@ export interface BodyRepo {
 
 export interface SessionRepo {
   findById(id: string): Promise<SessionRecord | undefined>;
-  listByProject(projectId: string, options: ListOptions): Promise<SessionRecord[]>;
+  listByProject(
+    projectId: string,
+    options: ListOptions & { readonly query?: SessionQuery },
+  ): Promise<SessionRecord[]>;
   /** Creates the session on its first call, then adds each call's numbers to the totals. */
   applyCall(update: SessionCallUpdate): Promise<void>;
   addCost(id: string, costUsd: number, pricedCalls: number): Promise<void>;

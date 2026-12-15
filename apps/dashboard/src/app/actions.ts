@@ -1,6 +1,6 @@
 "use server";
 
-import type { ProjectSettings } from "@llm-gateway/shared";
+import type { EditableSettings, SavedFilter } from "@llm-gateway/shared";
 import { revalidatePath } from "next/cache";
 import { api, GatewayError } from "@/lib/api";
 
@@ -78,9 +78,9 @@ const THRESHOLD_FIELDS = [
 
 export async function saveSettingsAction(
   projectId: string,
-  _previous: ActionResult<ProjectSettings> | undefined,
+  _previous: ActionResult<EditableSettings> | undefined,
   form: FormData,
-): Promise<ActionResult<ProjectSettings>> {
+): Promise<ActionResult<EditableSettings>> {
   const read = (field: string) => Number(String(form.get(field) ?? "").trim() || Number.NaN);
   const values = Object.fromEntries(THRESHOLD_FIELDS.map((field) => [field, read(field)]));
   const contextPercent = read("contextPercent");
@@ -88,7 +88,7 @@ export async function saveSettingsAction(
   if ([...Object.values(values), contextPercent, retentionDays].some(Number.isNaN)) {
     return { ok: false, message: "Every field needs a number." };
   }
-  const settings: ProjectSettings = {
+  const settings: EditableSettings = {
     thresholds: {
       ...(values as Record<(typeof THRESHOLD_FIELDS)[number], number>),
       contextShare: contextPercent / 100,
@@ -98,4 +98,22 @@ export async function saveSettingsAction(
   const result = await run(() => api.saveSettings(projectId, settings));
   if (result.ok) revalidatePath(`/projects/${projectId}`, "layout");
   return result;
+}
+
+export async function saveFilterAction(
+  projectId: string,
+  query: string,
+  _previous: ActionResult<SavedFilter> | undefined,
+  form: FormData,
+): Promise<ActionResult<SavedFilter>> {
+  const name = String(form.get("name") ?? "").trim();
+  if (!name) return { ok: false, message: "Give the filter a name." };
+  const result = await run(() => api.saveFilter(projectId, name, query));
+  if (result.ok) revalidatePath(`/projects/${projectId}`);
+  return result;
+}
+
+export async function deleteFilterAction(projectId: string, filterId: string): Promise<void> {
+  await api.deleteFilter(projectId, filterId);
+  revalidatePath(`/projects/${projectId}`);
 }

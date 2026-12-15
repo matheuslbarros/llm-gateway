@@ -17,6 +17,10 @@ function fromDoc<T>(doc: unknown, idField: string | undefined = "id"): T {
   return (idField ? { [idField]: _id, ...rest } : rest) as T;
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function toDoc(record: object, idField = "id"): Record<string, unknown> {
   const { [idField]: id, ...rest } = record as Record<string, unknown>;
   return { _id: id, ...rest };
@@ -61,6 +65,18 @@ export async function createMongoStore(uri: string): Promise<Store> {
       },
     },
     calls: {
+      async findSessionIdsByText(projectId, text, limit) {
+        const pattern = new RegExp(escapeRegExp(text), "i");
+        const docs = await m.Call.find({
+          projectId,
+          $or: [{ lastUserText: pattern }, { outputText: pattern }],
+        })
+          .sort({ startedAt: -1 })
+          .select("sessionId")
+          .limit(limit * 20)
+          .lean();
+        return [...new Set(docs.map((doc) => String(doc.sessionId)))].slice(0, limit);
+      },
       async insert(call) {
         await m.Call.create(toDoc(call));
       },
@@ -129,8 +145,20 @@ export async function createMongoStore(uri: string): Promise<Store> {
         const doc = await m.Session.findById(id).lean();
         return doc ? fromDoc<SessionRecord>(doc) : undefined;
       },
-      async listByProject(projectId, { limit, before }) {
-        const filter = before ? { projectId, lastAt: { $lt: before } } : { projectId };
+      async listByProject(projectId, { limit, before, query }) {
+        const filter: Record<string, unknown> = { projectId };
+        if (before) filter.lastAt = { $lt: before };
+        if (query?.text) {
+          const pattern = new RegExp(escapeRegExp(query.text), "i");
+          filter.$or = [
+            { title: pattern },
+            { key: pattern },
+            { _id: { $in: [...(query.textMatchIds ?? [])] } },
+          ];
+        }
+        if (query?.model) filter.models = new RegExp(escapeRegExp(query.model), "i");
+        if (query?.hasErrors) filter.errorCount = { $gt: 0 };
+        if (query?.minCostUsd !== undefined) filter.costUsd = { $gte: query.minCostUsd };
         const docs = await m.Session.find(filter).sort({ lastAt: -1 }).limit(limit).lean();
         return docs.map((doc) => fromDoc<SessionRecord>(doc));
       },
