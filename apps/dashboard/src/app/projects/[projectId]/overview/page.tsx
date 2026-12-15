@@ -8,17 +8,12 @@ import { ProjectTabs, RangePicker, rangeFrom, ShareBar } from "@/components/page
 import { Stat } from "@/components/stat";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, Td, THead, Th, Tr } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, dashboardTimeZone as timeZone } from "@/lib/api";
 import { shortDay } from "@/lib/chart";
 import { formatCost, formatDuration, formatPercent, formatTokens } from "@/lib/format";
 import { load } from "@/lib/load";
 
 export const dynamic = "force-dynamic";
-
-/** Days are cut in the dashboard's own time zone, which is yours when it runs on your machine. */
-function timeZone(): string {
-  return process.env.DASHBOARD_TIME_ZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
 
 function Breakdown({
   title,

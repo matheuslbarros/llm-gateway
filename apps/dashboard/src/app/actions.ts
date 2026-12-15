@@ -76,6 +76,31 @@ const THRESHOLD_FIELDS = [
   "costlySessionFactor",
 ] as const;
 
+/** The alert rules from the settings form, or a message saying which field is wrong. */
+function readAlertRules(form: FormData): EditableSettings["alerts"] | string {
+  const limit = (field: string) => {
+    const raw = String(form.get(field) ?? "").trim();
+    return raw ? Number(raw) : undefined;
+  };
+  const sessionCostUsd = limit("sessionCostUsd");
+  const dailyCostUsd = limit("dailyCostUsd");
+  for (const value of [sessionCostUsd, dailyCostUsd]) {
+    if (value !== undefined && !(value > 0))
+      return "A cost limit needs a number above 0, or leave it empty.";
+  }
+  const webhookUrl = String(form.get("webhookUrl") ?? "").trim();
+  if (webhookUrl && !/^https?:\/\//.test(webhookUrl)) {
+    return "The webhook needs an address that starts with http:// or https://.";
+  }
+  return {
+    timeZone: String(form.get("timeZone") ?? "UTC").trim() || "UTC",
+    seriousIssues: form.get("seriousIssues") === "on",
+    ...(sessionCostUsd !== undefined ? { sessionCostUsd } : {}),
+    ...(dailyCostUsd !== undefined ? { dailyCostUsd } : {}),
+    ...(webhookUrl ? { webhookUrl } : {}),
+  };
+}
+
 export async function saveSettingsAction(
   projectId: string,
   _previous: ActionResult<EditableSettings> | undefined,
@@ -88,12 +113,15 @@ export async function saveSettingsAction(
   if ([...Object.values(values), contextPercent, retentionDays].some(Number.isNaN)) {
     return { ok: false, message: "Every field needs a number." };
   }
+  const alerts = readAlertRules(form);
+  if (typeof alerts === "string") return { ok: false, message: alerts };
   const settings: EditableSettings = {
     thresholds: {
       ...(values as Record<(typeof THRESHOLD_FIELDS)[number], number>),
       contextShare: contextPercent / 100,
     },
     retentionDays,
+    alerts,
   };
   const result = await run(() => api.saveSettings(projectId, settings));
   if (result.ok) revalidatePath(`/projects/${projectId}`, "layout");
@@ -116,4 +144,14 @@ export async function saveFilterAction(
 export async function deleteFilterAction(projectId: string, filterId: string): Promise<void> {
   await api.deleteFilter(projectId, filterId);
   revalidatePath(`/projects/${projectId}`);
+}
+
+export async function markAlertReadAction(alertId: string): Promise<void> {
+  await api.markAlertsRead({ ids: [alertId] });
+  revalidatePath("/", "layout");
+}
+
+export async function markAllAlertsReadAction(projectId?: string): Promise<void> {
+  await api.markAlertsRead(projectId ? { projectId } : {});
+  revalidatePath("/", "layout");
 }

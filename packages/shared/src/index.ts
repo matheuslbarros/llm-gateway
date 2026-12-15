@@ -368,8 +368,44 @@ export interface IssueThresholds {
   readonly costlySessionFactor: number;
 }
 
+/** When the gateway raises an alert. A rule left unset is off. */
+export interface AlertRules {
+  /** One session costing more than this, in US dollars. */
+  readonly sessionCostUsd?: number;
+  /** The project spending more than this in one day, in US dollars. */
+  readonly dailyCostUsd?: number;
+  /** The time zone whose calendar day `dailyCostUsd` counts, such as America/Sao_Paulo. */
+  readonly timeZone: string;
+  /** Each serious issue: tool loops, tool error streaks and runaway turns. */
+  readonly seriousIssues: boolean;
+  /** Each new alert is also sent here as a JSON POST. */
+  readonly webhookUrl?: string;
+}
+
+export type AlertKind = "session_cost" | "daily_cost" | "serious_issue";
+
+export interface Alert {
+  /** Stable for the same finding, so it is raised once. */
+  readonly id: string;
+  readonly kind: AlertKind;
+  readonly projectId: string;
+  readonly sessionId?: string;
+  readonly sessionTitle?: string;
+  /** The issue behind a `serious_issue` alert. */
+  readonly issueKind?: IssueKind;
+  readonly callId?: string;
+  readonly at: string;
+  readonly message: string;
+  readonly readAt?: string;
+}
+
+export interface AlertList {
+  readonly alerts: readonly Alert[];
+  readonly unread: number;
+}
+
 /** The settings the Settings screen edits; saved filters have their own routes. */
-export type EditableSettings = Pick<ProjectSettings, "thresholds" | "retentionDays">;
+export type EditableSettings = Pick<ProjectSettings, "thresholds" | "retentionDays" | "alerts">;
 
 /** A named set of session-list filters, kept with the project's settings. */
 export interface SavedFilter {
@@ -384,6 +420,7 @@ export interface ProjectSettings {
   /** Sessions whose last call is older than this are deleted, with their calls and bodies. */
   readonly retentionDays: number;
   readonly savedFilters: readonly SavedFilter[];
+  readonly alerts: AlertRules;
 }
 
 export interface IssuesReport {
@@ -394,7 +431,7 @@ export interface IssuesReport {
   readonly issues: readonly Issue[];
 }
 
-export type LiveEventType = "call.started" | "call.recorded" | "step.recorded";
+export type LiveEventType = "call.started" | "call.recorded" | "step.recorded" | "alert.raised";
 
 /** Sent over the live stream so a dashboard page can reload when its data changes. */
 export interface LiveEvent {
@@ -403,7 +440,7 @@ export interface LiveEvent {
   readonly type: LiveEventType;
   readonly projectId: string;
   readonly sessionId: string;
-  /** The call, or the reported step for `step.recorded`. */
+  /** The call, the reported step for `step.recorded`, or the alert for `alert.raised`. */
   readonly itemId: string;
   readonly at: string;
 }

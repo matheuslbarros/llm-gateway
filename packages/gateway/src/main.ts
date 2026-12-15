@@ -1,5 +1,6 @@
 import { createApp } from "./app.ts";
 import { loadConfig, providersFrom, reliabilityFrom } from "./config.ts";
+import { createAlerter } from "./services/alerts.ts";
 import { createRecorder } from "./services/recorder.ts";
 import { createBreakers } from "./services/reliability.ts";
 import { startRetention } from "./services/retention.ts";
@@ -10,6 +11,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const store = await openStore(config);
   const recorder = createRecorder(store);
+  const alerter = createAlerter(store, recorder.live);
   const providers = providersFrom(config);
   const routes = await loadRoutes(config.ROUTES_FILE);
   const reliability = reliabilityFrom(config);
@@ -40,6 +42,8 @@ async function main(): Promise<void> {
     stopRetention();
     server.close();
     await recorder.idle();
+    await alerter.idle();
+    alerter.stop();
     await store.close();
     process.exit(0);
   }

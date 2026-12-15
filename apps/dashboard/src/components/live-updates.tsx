@@ -6,7 +6,13 @@ import { cn } from "@/lib/utils";
 
 type LiveState = "connecting" | "live" | "reconnecting" | "paused";
 
-const LIVE_EVENTS = ["call.started", "call.recorded", "step.recorded", "reset"] as const;
+const LIVE_EVENTS = [
+  "call.started",
+  "call.recorded",
+  "step.recorded",
+  "alert.raised",
+  "reset",
+] as const;
 
 /** Waits this long after an event before reloading, so a burst of calls reloads once. */
 const REFRESH_DELAY_MS = 400;

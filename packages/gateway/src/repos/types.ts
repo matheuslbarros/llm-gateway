@@ -1,4 +1,5 @@
 import type {
+  Alert,
   CallBody,
   CallSummary,
   ModelPrice,
@@ -13,7 +14,8 @@ export interface ProjectRecord extends ProjectSummary {
   /** sha256 of the project key; the key itself is shown once and never stored. */
   readonly keyHash: string;
   /** Missing until someone changes them: the defaults apply. */
-  readonly settings?: ProjectSettings;
+  /** Projects saved before a setting existed lack it, so read through `projectSettings`. */
+  readonly settings?: Partial<ProjectSettings>;
 }
 
 /** A call as stored. Dates are ISO strings, which sort correctly as text. */
@@ -157,6 +159,24 @@ export interface EventRepo {
   deleteBySessions(sessionIds: readonly string[]): Promise<void>;
 }
 
+export interface AlertListOptions {
+  /** One project, or every project when unset. */
+  readonly projectId?: string;
+  readonly unreadOnly?: boolean;
+  readonly limit: number;
+}
+
+export interface AlertRepo {
+  /** Stores the alert unless one with its id exists. True when it was new. */
+  insertIfNew(alert: Alert): Promise<boolean>;
+  /** Newest first. */
+  list(options: AlertListOptions): Promise<Alert[]>;
+  countUnread(projectId?: string): Promise<number>;
+  /** Marks these alerts read, or every unread alert (of one project) when `ids` is unset. */
+  markRead(at: string, options: { ids?: readonly string[]; projectId?: string }): Promise<void>;
+  deleteBefore(projectId: string, before: string): Promise<void>;
+}
+
 export interface PriceRepo {
   list(): Promise<ModelPrice[]>;
   upsert(price: ModelPrice): Promise<void>;
@@ -171,6 +191,7 @@ export interface Store {
   readonly sessions: SessionRepo;
   readonly toolSteps: ToolStepRepo;
   readonly events: EventRepo;
+  readonly alerts: AlertRepo;
   readonly prices: PriceRepo;
   close(): Promise<void>;
 }

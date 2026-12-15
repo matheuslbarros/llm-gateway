@@ -1,4 +1,4 @@
-import type { CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
+import type { Alert, CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
 import type {
   CallRecord,
   MessageRecord,
@@ -41,6 +41,7 @@ export function createMemoryStore(): Store {
   const toolSteps = new Map<string, ToolStep>();
   const events = new Map<string, StepEvent>();
   const messages = new Map<string, MessageRecord>();
+  const alerts = new Map<string, Alert>();
   const prices = new Map<string, ModelPrice>();
 
   function byTimeDesc<T>(items: T[], time: (item: T) => string): T[] {
@@ -303,6 +304,39 @@ export function createMemoryStore(): Store {
         const wanted = new Set(sessionIds);
         for (const event of [...events.values()]) {
           if (wanted.has(event.sessionId)) events.delete(event.id);
+        }
+      },
+    },
+    alerts: {
+      async insertIfNew(alert) {
+        if (alerts.has(alert.id)) return false;
+        alerts.set(alert.id, alert);
+        return true;
+      },
+      async list({ projectId, unreadOnly, limit }) {
+        return byTimeDesc(
+          [...alerts.values()].filter(
+            (a) => (!projectId || a.projectId === projectId) && (!unreadOnly || !a.readAt),
+          ),
+          (a) => a.at,
+        ).slice(0, limit);
+      },
+      async countUnread(projectId) {
+        return [...alerts.values()].filter(
+          (a) => (!projectId || a.projectId === projectId) && !a.readAt,
+        ).length;
+      },
+      async markRead(at, { ids, projectId }) {
+        const wanted = ids ? new Set(ids) : undefined;
+        for (const alert of alerts.values()) {
+          if (alert.readAt || (projectId && alert.projectId !== projectId)) continue;
+          if (wanted && !wanted.has(alert.id)) continue;
+          alerts.set(alert.id, { ...alert, readAt: at });
+        }
+      },
+      async deleteBefore(projectId, before) {
+        for (const alert of [...alerts.values()]) {
+          if (alert.projectId === projectId && alert.at < before) alerts.delete(alert.id);
         }
       },
     },

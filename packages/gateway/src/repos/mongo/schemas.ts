@@ -160,6 +160,24 @@ export const stepEventSchema = new Schema(
 );
 stepEventSchema.index({ sessionId: 1, startedAt: 1 });
 
+export const alertSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    kind: { type: String, enum: ["session_cost", "daily_cost", "serious_issue"], required: true },
+    projectId: { type: String, required: true },
+    sessionId: String,
+    sessionTitle: String,
+    issueKind: String,
+    callId: String,
+    at: { type: String, required: true },
+    message: { type: String, required: true },
+    readAt: String,
+  },
+  options,
+);
+alertSchema.index({ projectId: 1, at: -1 });
+alertSchema.index({ at: -1 });
+
 export const priceSchema = new Schema(
   {
     _id: { type: String, required: true },

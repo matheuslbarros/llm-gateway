@@ -8,6 +8,8 @@
 import { type FakeReply, startFakeProvider } from "@llm-gateway/fake-provider";
 import { createApp } from "../app.ts";
 import { createMemoryStore } from "../repos/memory.ts";
+import { createAlerter } from "../services/alerts.ts";
+import { DEFAULT_SETTINGS } from "../services/issues.ts";
 import { savePrice } from "../services/prices.ts";
 import { createProject } from "../services/projects.ts";
 import { createRecorder } from "../services/recorder.ts";
@@ -106,6 +108,7 @@ async function main(): Promise<void> {
   const fake = await startFakeProvider({ script, eventDelayMs: 25 });
   const store = createMemoryStore();
   const recorder = createRecorder(store);
+  createAlerter(store, recorder.live);
   const app = createApp({
     store,
     recorder,
@@ -120,6 +123,11 @@ async function main(): Promise<void> {
   });
   await new Promise<void>((resolve) => app.listen(PORT, "127.0.0.1", () => resolve()));
   const { project, key } = await createProject(store, "Demo agent");
+  // A low limit so the sample sessions raise a cost alert next to the serious-issue ones.
+  await store.projects.updateSettings(project.id, {
+    ...DEFAULT_SETTINGS,
+    alerts: { timeZone: "UTC", seriousIssues: true, sessionCostUsd: 0.001 },
+  });
   await savePrice(store, {
     model: MODEL,
     inputPerMillion: 0.2,

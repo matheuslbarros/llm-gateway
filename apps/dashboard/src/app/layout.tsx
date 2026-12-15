@@ -1,12 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { api } from "@/lib/api";
+import { load } from "@/lib/load";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "LLM Gateway",
   description: "Every LLM call your apps make, grouped into sessions you can read.",
 };
+
+/** The Alerts link, with how many are unread. A gateway that doesn't answer just shows none. */
+async function AlertsLink() {
+  const alerts = await load(() => api.listAlerts({ unreadOnly: true }));
+  const unread = alerts.ok ? alerts.data.unread : 0;
+  return (
+    <Link href="/alerts" className="flex items-center gap-1.5 text-muted hover:text-ink">
+      Alerts
+      {unread > 0 ? (
+        <span className="rounded-full bg-bad/15 px-1.5 py-0.5 font-mono text-[10px] leading-none text-bad">
+          {unread > 99 ? "99+" : unread}
+          <span className="sr-only"> unread</span>
+        </span>
+      ) : null}
+    </Link>
+  );
+}
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -29,6 +48,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Link href="/prices" className="text-muted hover:text-ink">
               Prices
             </Link>
+            <AlertsLink />
             <span className="ml-auto text-xs text-faint">Study project · runs on your machine</span>
           </nav>
         </header>

@@ -1,7 +1,8 @@
-import type { CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
+import type { Alert, CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
 import mongoose, { type Connection } from "mongoose";
 import type { CallRecord, ProjectRecord, SessionRecord, Store } from "../types.ts";
 import {
+  alertSchema,
   bodySchema,
   callSchema,
   messageSchema,
@@ -37,6 +38,7 @@ export function createModels(connection: Connection) {
     ToolStep: connection.model("ToolStep", toolStepSchema, "tool_steps"),
     StepEvent: connection.model("StepEvent", stepEventSchema, "step_events"),
     Price: connection.model("Price", priceSchema, "prices"),
+    Alert: connection.model("Alert", alertSchema, "alerts"),
   };
 }
 
@@ -299,6 +301,43 @@ export async function createMongoStore(uri: string): Promise<Store> {
         if (sessionIds.length > 0) {
           await m.StepEvent.deleteMany({ sessionId: { $in: [...sessionIds] } });
         }
+      },
+    },
+    alerts: {
+      async insertIfNew(alert) {
+        const { id, ...rest } = alert;
+        const result = await m.Alert.updateOne(
+          { _id: id },
+          { $setOnInsert: rest },
+          { upsert: true },
+        );
+        return result.upsertedCount === 1;
+      },
+      async list({ projectId, unreadOnly, limit }) {
+        const filter: Record<string, unknown> = {};
+        if (projectId) filter.projectId = projectId;
+        if (unreadOnly) filter.readAt = { $exists: false };
+        const docs = await m.Alert.find(filter).sort({ at: -1 }).limit(limit).lean();
+        return docs.map((doc) => fromDoc<Alert>(doc));
+      },
+      async countUnread(projectId) {
+        return m.Alert.countDocuments({
+          ...(projectId ? { projectId } : {}),
+          readAt: { $exists: false },
+        });
+      },
+      async markRead(at, { ids, projectId }) {
+        await m.Alert.updateMany(
+          {
+            readAt: { $exists: false },
+            ...(projectId ? { projectId } : {}),
+            ...(ids ? { _id: { $in: [...ids] } } : {}),
+          },
+          { $set: { readAt: at } },
+        );
+      },
+      async deleteBefore(projectId, before) {
+        await m.Alert.deleteMany({ projectId, at: { $lt: before } });
       },
     },
     prices: {

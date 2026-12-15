@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  AlertList,
   CallDetail,
   EditableSettings,
   IssuesReport,
@@ -21,6 +22,11 @@ export class GatewayError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** Days are cut in the dashboard's own time zone, which is yours when it runs on your machine. */
+export function dashboardTimeZone(): string {
+  return process.env.DASHBOARD_TIME_ZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 export function gatewayUrl(): string {
@@ -103,6 +109,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(settings),
     }),
+  listAlerts: (options: { projectId?: string; unreadOnly?: boolean } = {}) => {
+    const query = new URLSearchParams({ limit: "100" });
+    if (options.projectId) query.set("projectId", options.projectId);
+    if (options.unreadOnly) query.set("unread", "1");
+    return call<AlertList>(`/alerts?${query}`);
+  },
+  markAlertsRead: (target: { ids?: string[]; projectId?: string }) =>
+    call<undefined>("/alerts/read", { method: "POST", body: JSON.stringify(target) }),
   getProviders: (days: number) => call<ProvidersReport>(`/providers?days=${days}`),
   listPrices: () => call<ModelPrice[]>("/prices"),
   savePrice: (price: Omit<ModelPrice, "effectiveFrom"> & { effectiveFrom?: string }) =>

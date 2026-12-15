@@ -1,4 +1,5 @@
 import type {
+  AlertList,
   CallDetail,
   Issue,
   IssuesReport,
@@ -23,6 +24,7 @@ import {
   countByKind,
   DEFAULT_SETTINGS,
   detectSessionIssues,
+  projectSettings,
 } from "../services/issues.ts";
 import { newId } from "../services/keys.ts";
 import type { LiveFeed } from "../services/live.ts";
@@ -85,6 +87,32 @@ const settingsSchema = z.object({
     costlySessionFactor: z.number().gt(1).max(100),
   }),
   retentionDays: z.number().int().min(1).max(3650),
+  alerts: z
+    .object({
+      sessionCostUsd: z.number().positive().max(1_000_000).optional(),
+      dailyCostUsd: z.number().positive().max(1_000_000).optional(),
+      timeZone: z.string().refine(isTimeZone, "Unknown time zone."),
+      seriousIssues: z.boolean(),
+      webhookUrl: z
+        .url({ protocol: /^https?$/ })
+        .max(2000)
+        .optional(),
+    })
+    .optional(),
+});
+
+const alertListSchema = z.object({
+  projectId: z.string().optional(),
+  unread: z
+    .enum(["1", "true"])
+    .optional()
+    .transform((value) => value !== undefined),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+const markReadSchema = z.object({
+  ids: z.array(z.string()).max(500).optional(),
+  projectId: z.string().optional(),
 });
 
 /** Sessions the Issues screen checks at most, newest first. */
@@ -112,11 +140,7 @@ function toSessionSummary({ key: _key, ...session }: SessionRecord): SessionSumm
 }
 
 function settingsOf(project: ProjectRecord): ProjectSettings {
-  return {
-    thresholds: { ...DEFAULT_SETTINGS.thresholds, ...project.settings?.thresholds },
-    retentionDays: project.settings?.retentionDays ?? DEFAULT_SETTINGS.retentionDays,
-    savedFilters: project.settings?.savedFilters ?? [],
-  };
+  return projectSettings(project);
 }
 
 function param(req: Request, name: string): string {
@@ -353,6 +377,28 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     const body = stored ? await unpackBody(store, stored) : undefined;
     const detail: CallDetail = body ? { ...call, body } : call;
     res.json(detail);
+  });
+
+  router.get("/alerts", async function listAlerts(req: Request, res: Response) {
+    const { projectId, unread, limit } = alertListSchema.parse(req.query);
+    const list: AlertList = {
+      alerts: await store.alerts.list({
+        ...(projectId ? { projectId } : {}),
+        unreadOnly: unread,
+        limit,
+      }),
+      unread: await store.alerts.countUnread(projectId),
+    };
+    res.json(list);
+  });
+
+  router.post("/alerts/read", async function markAlertsRead(req: Request, res: Response) {
+    const { ids, projectId } = markReadSchema.parse(req.body);
+    await store.alerts.markRead(new Date().toISOString(), {
+      ...(ids ? { ids } : {}),
+      ...(projectId ? { projectId } : {}),
+    });
+    res.status(204).end();
   });
 
   router.get("/prices", async function listPrices(_req: Request, res: Response) {

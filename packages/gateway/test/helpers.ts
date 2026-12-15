@@ -6,6 +6,7 @@ import OpenAI from "openai";
 import { createApp } from "../src/app.ts";
 import type { ProviderConfig } from "../src/providers/index.ts";
 import { createMemoryStore } from "../src/repos/memory.ts";
+import { createAlerter } from "../src/services/alerts.ts";
 import { createProject } from "../src/services/projects.ts";
 import { createRecorder } from "../src/services/recorder.ts";
 import {
@@ -39,6 +40,14 @@ export async function startGateway(options: GatewayOptions = {}) {
   const fake = await startFakeProvider(options);
   const store = createMemoryStore();
   const recorder = createRecorder(store, () => {});
+  const webhookCalls: { url: string; body: unknown }[] = [];
+  const alerter = createAlerter(store, recorder.live, {
+    log: () => {},
+    fetch: async (url, init) => {
+      webhookCalls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(null, { status: 204 });
+    },
+  });
   const providers: ProviderConfig[] = (["openai", "anthropic", "openrouter"] as const).map(
     (name) => {
       const override = options.providers?.[name];
@@ -74,13 +83,34 @@ export async function startGateway(options: GatewayOptions = {}) {
     });
   }
 
+  /** Waits for recorded calls and the alert checks they start. */
+  async function settled(): Promise<void> {
+    await recorder.idle();
+    await alerter.idle();
+  }
+
   async function close(): Promise<void> {
+    alerter.stop();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fake.close();
   }
 
-  return { app, url, fake, store, recorder, breakers, project, key, client, close };
+  return {
+    app,
+    url,
+    fake,
+    store,
+    recorder,
+    alerter,
+    webhookCalls,
+    settled,
+    breakers,
+    project,
+    key,
+    client,
+    close,
+  };
 }
 
 export type TestGateway = Awaited<ReturnType<typeof startGateway>>;

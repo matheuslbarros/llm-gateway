@@ -33,7 +33,25 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   },
   retentionDays: 30,
   savedFilters: [],
+  alerts: { timeZone: "UTC", seriousIssues: true },
 };
+
+/** A project's settings with defaults for anything it never saved. */
+export function projectSettings(project: {
+  readonly settings?: Partial<ProjectSettings> | undefined;
+}): ProjectSettings {
+  return {
+    thresholds: { ...DEFAULT_SETTINGS.thresholds, ...project.settings?.thresholds },
+    retentionDays: project.settings?.retentionDays ?? DEFAULT_SETTINGS.retentionDays,
+    savedFilters: project.settings?.savedFilters ?? [],
+    alerts: project.settings?.alerts ?? DEFAULT_SETTINGS.alerts,
+  };
+}
+
+/** Kinds that raise an alert when the project's rules ask for serious issues. */
+export function isSerious(kind: IssueKind): boolean {
+  return SEVERITY[kind] === "serious";
+}
 
 const SEVERITY: Record<IssueKind, IssueSeverity> = {
   tool_loop: "serious",

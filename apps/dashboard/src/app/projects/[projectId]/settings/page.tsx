@@ -2,7 +2,7 @@ import { ErrorState } from "@/components/error-state";
 import { ProjectHeader } from "@/components/project-header";
 import { SettingsForm } from "@/components/settings-form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { api } from "@/lib/api";
+import { api, dashboardTimeZone } from "@/lib/api";
 import { load } from "@/lib/load";
 
 export const dynamic = "force-dynamic";
@@ -18,10 +18,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ proje
       ) : (
         <Card className="max-w-3xl">
           <CardHeader>
-            <CardTitle>When something counts as an issue</CardTitle>
+            <CardTitle>Issues, alerts and how long data is kept</CardTitle>
           </CardHeader>
           <CardContent>
-            <SettingsForm projectId={projectId} settings={settings.data} />
+            <SettingsForm
+              projectId={projectId}
+              settings={settings.data}
+              dashboardTimeZone={dashboardTimeZone()}
+            />
           </CardContent>
         </Card>
       )}

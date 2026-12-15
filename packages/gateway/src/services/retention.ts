@@ -1,5 +1,5 @@
 import type { Store } from "../repos/types.ts";
-import { DEFAULT_SETTINGS } from "./issues.ts";
+import { projectSettings } from "./issues.ts";
 
 const BATCH = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -12,7 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export async function pruneOldSessions(store: Store, now = new Date()): Promise<number> {
   let deleted = 0;
   for (const project of await store.projects.list()) {
-    const days = project.settings?.retentionDays ?? DEFAULT_SETTINGS.retentionDays;
+    const days = projectSettings(project).retentionDays;
     const before = new Date(now.getTime() - days * DAY_MS).toISOString();
     for (;;) {
       const ids = await store.sessions.listEndedBefore(project.id, before, BATCH);
@@ -30,6 +30,7 @@ export async function pruneOldSessions(store: Store, now = new Date()): Promise<
     const oldestKept = await store.sessions.oldestFirstAt(project.id);
     const unusedBefore = oldestKept && oldestKept < before ? oldestKept : before;
     await store.messages.deleteUnusedBefore(project.id, unusedBefore);
+    await store.alerts.deleteBefore(project.id, before);
   }
   return deleted;
 }
