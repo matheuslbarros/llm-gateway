@@ -4,6 +4,7 @@ import type { CallRecord, ProjectRecord, SessionRecord, Store } from "../types.t
 import {
   bodySchema,
   callSchema,
+  messageSchema,
   priceSchema,
   projectSchema,
   sessionSchema,
@@ -31,6 +32,7 @@ export function createModels(connection: Connection) {
     Project: connection.model("Project", projectSchema, "projects"),
     Call: connection.model("Call", callSchema, "calls"),
     Body: connection.model("Body", bodySchema, "bodies"),
+    Message: connection.model("Message", messageSchema, "messages"),
     Session: connection.model("Session", sessionSchema, "sessions"),
     ToolStep: connection.model("ToolStep", toolStepSchema, "tool_steps"),
     StepEvent: connection.model("StepEvent", stepEventSchema, "step_events"),
@@ -140,6 +142,37 @@ export async function createMongoStore(uri: string): Promise<Store> {
         if (callIds.length > 0) await m.Body.deleteMany({ _id: { $in: [...callIds] } });
       },
     },
+    messages: {
+      async upsertMany(list) {
+        if (list.length === 0) return;
+        await m.Message.bulkWrite(
+          list.map((message) => ({
+            updateOne: {
+              filter: { _id: message.id },
+              update: {
+                $setOnInsert: { projectId: message.projectId, content: message.content },
+                $max: { lastUsedAt: message.lastUsedAt },
+              },
+              upsert: true,
+            },
+          })),
+          { ordered: false },
+        );
+      },
+      async findMany(ids) {
+        const found = new Map<string, unknown>();
+        if (ids.length === 0) return found;
+        const docs = await m.Message.find({ _id: { $in: [...ids] } })
+          .select("content")
+          .lean();
+        for (const doc of docs) found.set(String(doc._id), doc.content);
+        return found;
+      },
+      async deleteUnusedBefore(projectId, before) {
+        const result = await m.Message.deleteMany({ projectId, lastUsedAt: { $lt: before } });
+        return result.deletedCount;
+      },
+    },
     sessions: {
       async findById(id) {
         const doc = await m.Session.findById(id).lean();
@@ -212,6 +245,13 @@ export async function createMongoStore(uri: string): Promise<Store> {
       },
       async deleteMany(ids) {
         if (ids.length > 0) await m.Session.deleteMany({ _id: { $in: [...ids] } });
+      },
+      async oldestFirstAt(projectId) {
+        const doc = await m.Session.findOne({ projectId })
+          .sort({ firstAt: 1 })
+          .select("firstAt")
+          .lean();
+        return doc?.firstAt;
       },
     },
     toolSteps: {

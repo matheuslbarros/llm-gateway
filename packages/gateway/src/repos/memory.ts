@@ -1,6 +1,7 @@
 import type { CallBody, ModelPrice, StepEvent, ToolStep } from "@llm-gateway/shared";
 import type {
   CallRecord,
+  MessageRecord,
   ProjectRecord,
   SessionCallUpdate,
   SessionQuery,
@@ -39,6 +40,7 @@ export function createMemoryStore(): Store {
   const sessions = new Map<string, SessionRecord>();
   const toolSteps = new Map<string, ToolStep>();
   const events = new Map<string, StepEvent>();
+  const messages = new Map<string, MessageRecord>();
   const prices = new Map<string, ModelPrice>();
 
   function byTimeDesc<T>(items: T[], time: (item: T) => string): T[] {
@@ -135,6 +137,37 @@ export function createMemoryStore(): Store {
         for (const id of callIds) bodies.delete(id);
       },
     },
+    messages: {
+      async upsertMany(list) {
+        for (const message of list) {
+          const known = messages.get(message.id);
+          if (!known || known.lastUsedAt < message.lastUsedAt) {
+            messages.set(
+              message.id,
+              known ? { ...known, lastUsedAt: message.lastUsedAt } : message,
+            );
+          }
+        }
+      },
+      async findMany(ids) {
+        const found = new Map<string, unknown>();
+        for (const id of ids) {
+          const message = messages.get(id);
+          if (message) found.set(id, message.content);
+        }
+        return found;
+      },
+      async deleteUnusedBefore(projectId, before) {
+        let deleted = 0;
+        for (const message of [...messages.values()]) {
+          if (message.projectId === projectId && message.lastUsedAt < before) {
+            messages.delete(message.id);
+            deleted += 1;
+          }
+        }
+        return deleted;
+      },
+    },
     sessions: {
       async findById(id) {
         return sessions.get(id);
@@ -213,6 +246,13 @@ export function createMemoryStore(): Store {
       },
       async deleteMany(ids) {
         for (const id of ids) sessions.delete(id);
+      },
+      async oldestFirstAt(projectId) {
+        let oldest: string | undefined;
+        for (const s of sessions.values()) {
+          if (s.projectId === projectId && (!oldest || s.firstAt < oldest)) oldest = s.firstAt;
+        }
+        return oldest;
       },
     },
     toolSteps: {

@@ -6,7 +6,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Deletes whole sessions whose last call is older than each project's retention, with their
- * calls, bodies and tool steps. Whole sessions only, so a session's totals never point at
+ * calls, bodies, tool steps and the stored messages no kept call uses. Whole sessions only, so a session's totals never point at
  * calls that are gone. Returns how many sessions went.
  */
 export async function pruneOldSessions(store: Store, now = new Date()): Promise<number> {
@@ -25,6 +25,11 @@ export async function pruneOldSessions(store: Store, now = new Date()): Promise<
       deleted += ids.length;
       if (ids.length < BATCH) break;
     }
+    // A kept session can still point at messages from its first calls, so only messages last
+    // used before every kept session started can go.
+    const oldestKept = await store.sessions.oldestFirstAt(project.id);
+    const unusedBefore = oldestKept && oldestKept < before ? oldestKept : before;
+    await store.messages.deleteUnusedBefore(project.id, unusedBefore);
   }
   return deleted;
 }

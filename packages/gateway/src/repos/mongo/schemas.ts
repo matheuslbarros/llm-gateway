@@ -81,6 +81,18 @@ export const bodySchema = new Schema(
   options,
 );
 
+/** A message that call bodies share by reference, stored once per project. */
+export const messageSchema = new Schema(
+  {
+    _id: { type: String, required: true },
+    projectId: { type: String, required: true },
+    content: Schema.Types.Mixed,
+    lastUsedAt: { type: String, required: true },
+  },
+  options,
+);
+messageSchema.index({ projectId: 1, lastUsedAt: 1 });
+
 export const sessionSchema = new Schema(
   {
     _id: { type: String, required: true },

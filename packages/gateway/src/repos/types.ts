@@ -99,6 +99,22 @@ export interface BodyRepo {
   deleteByCallIds(callIds: readonly string[]): Promise<void>;
 }
 
+/** A message stored once per project and shared by every call body that repeats it. */
+export interface MessageRecord {
+  readonly id: string;
+  readonly projectId: string;
+  readonly content: unknown;
+  readonly lastUsedAt: string;
+}
+
+export interface MessageRepo {
+  /** Adds new messages and moves `lastUsedAt` forward on ones already stored. */
+  upsertMany(messages: readonly MessageRecord[]): Promise<void>;
+  findMany(ids: readonly string[]): Promise<Map<string, unknown>>;
+  /** Deletes messages no call has used since `before`. Returns how many went. */
+  deleteUnusedBefore(projectId: string, before: string): Promise<number>;
+}
+
 export interface SessionRepo {
   findById(id: string): Promise<SessionRecord | undefined>;
   listByProject(
@@ -113,6 +129,8 @@ export interface SessionRepo {
   /** Ids of sessions whose last call is before `before`, oldest first. */
   listEndedBefore(projectId: string, before: string, limit: number): Promise<string[]>;
   deleteMany(ids: readonly string[]): Promise<void>;
+  /** When the project's oldest kept session started, if it has any. */
+  oldestFirstAt(projectId: string): Promise<string | undefined>;
 }
 
 export interface ToolStepRepo {
@@ -149,6 +167,7 @@ export interface Store {
   readonly projects: ProjectRepo;
   readonly calls: CallRepo;
   readonly bodies: BodyRepo;
+  readonly messages: MessageRepo;
   readonly sessions: SessionRepo;
   readonly toolSteps: ToolStepRepo;
   readonly events: EventRepo;

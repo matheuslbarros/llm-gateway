@@ -8,6 +8,7 @@ import type {
 } from "@llm-gateway/shared";
 import type { ApiFormat, ParsedRequest, ParsedResponse } from "../formats/types.ts";
 import type { CallRecord, Store } from "../repos/types.ts";
+import { saveBody } from "./body-store.ts";
 import { costOf, findPrice } from "./cost.ts";
 import { newId } from "./keys.ts";
 import { createLiveFeed, type LiveFeed } from "./live.ts";
@@ -142,14 +143,19 @@ export function createRecorder(
     const newSteps = await updateToolSteps(outcome, call, request.messages, parsed);
 
     await store.calls.insert(call);
-    await store.bodies.insert({
-      callId: call.id,
-      request: outcome.requestBody,
-      response: outcome.responseBody ?? null,
-      input: request.messages,
-      output: parsed.output,
-      ...(outcome.upstream ? { upstream: outcome.upstream } : {}),
-    });
+    await saveBody(
+      store,
+      outcome.projectId,
+      {
+        callId: call.id,
+        request: outcome.requestBody,
+        response: outcome.responseBody ?? null,
+        input: request.messages,
+        output: parsed.output,
+        ...(outcome.upstream ? { upstream: outcome.upstream } : {}),
+      },
+      startedAt,
+    );
     await store.sessions.applyCall({
       sessionId: session.id,
       projectId: outcome.projectId,

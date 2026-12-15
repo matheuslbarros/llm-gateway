@@ -16,6 +16,7 @@ import { z } from "zod";
 import { HttpError } from "../errors.ts";
 import type { ProviderConfig } from "../providers/index.ts";
 import type { ProjectRecord, SessionQuery, SessionRecord, Store } from "../repos/types.ts";
+import { unpackBody } from "../services/body-store.ts";
 import { mergeToolEvents } from "../services/events.ts";
 import {
   costlySessions,
@@ -348,7 +349,8 @@ export function apiRouter({ store, providers, breakers, live }: ApiDeps): Router
     const callId = param(req, "callId");
     const call = await store.calls.findById(callId);
     if (!call) throw new HttpError(404, "No such call.");
-    const body = await store.bodies.findByCallId(callId);
+    const stored = await store.bodies.findByCallId(callId);
+    const body = stored ? await unpackBody(store, stored) : undefined;
     const detail: CallDetail = body ? { ...call, body } : call;
     res.json(detail);
   });
