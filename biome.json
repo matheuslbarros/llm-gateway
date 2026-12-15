@@ -1,7 +1,14 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!**/.next", "!**/next-env.d.ts", "!docs/*.svg"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/.next",
+      "!**/next-env.d.ts",
+      "!docs/*.svg"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
